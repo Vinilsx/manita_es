@@ -1,28 +1,520 @@
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, router } from "./_core/trpc";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { getDb } from './db';
+import {
+  adminAddTokens,
+  createCategory,
+  createNotification,
+  createProviderProfile,
+  createServiceRequest,
+  createSubcategory,
+  deleteCategory,
+  deleteSubcategory,
+  getAllCategories,
+  getAllCities,
+  getAllProviders,
+  getAllSubcategories,
+  getAllUsers,
+  getCategoryBySlug,
+  getCityById,
+  getMatchingLeads,
+  getProviderByEmail,
+  getProviderCities,
+  getProviderProfileById,
+  getProviderProfileByUserId,
+  getProviderReviews,
+  getProviderSubcategories,
+  getRecentRequests,
+  getServiceRequestById,
+  getServiceRequestsByCustomer,
+  getSubcategoriesByCategoryId,
+  getTokenBalance,
+  getTokenTransactions,
+  getUnlockedLeads,
+  getUserById,
+  getUserNotifications,
+  isLeadUnlocked,
+  markAllNotificationsRead,
+  markNotificationRead,
+  notifyMatchingProviders,
+  searchCities,
+  setProviderCities,
+  setProviderSubcategories,
+  unlockLead,
+  updateCategory,
+  updateProviderProfile,
+  updateUserRole,
+} from "./db";
 
+// ---------------------------------------------------------------------------
+// Middleware: provider guard
+// ---------------------------------------------------------------------------
+const providerProcedure = protectedProcedure.use(async ({ ctx, next }) => {
+  const profile = await getProviderProfileByUserId(ctx.user.id);
+  if (!profile) throw new TRPCError({ code: "FORBIDDEN", message: "Perfil de profesional no encontrado." });
+  return next({ ctx: { ...ctx, providerProfile: profile } });
+});
+
+// ---------------------------------------------------------------------------
+// Middleware: admin guard
+// ---------------------------------------------------------------------------
+const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN", message: "Acceso denegado." });
+  return next({ ctx });
+});
+
+// ---------------------------------------------------------------------------
+// Token cost constant
+// ---------------------------------------------------------------------------
+const UNLOCK_COST = 3;
+
+// ---------------------------------------------------------------------------
+// App Router
+// ---------------------------------------------------------------------------
 export const appRouter = router({
-    // if you need to use socket.io, read and register route in server/_core/index.ts, all api should start with '/api/' so that the gateway can route correctly
   system: systemRouter,
+
+  // -------------------------------------------------------------------------
+  // Auth
+  // -------------------------------------------------------------------------
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
+
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
-      return {
-        success: true,
-      } as const;
+      return { success: true } as const;
+    }),
+
+    setupRole: protectedProcedure
+      .input(z.object({ role: z.enum(["customer", "provider"]) }))
+      .mutation(async ({ ctx, input }) => {
+        await updateUserRole(ctx.user.id, input.role);
+        if (input.role === "provider") {
+          const existing = await getProviderProfileByUserId(ctx.user.id);
+          if (!existing) {
+            await createProviderProfile({ userId: ctx.user.id });
+          }
+        }
+        return { success: true };
+      }),
+
+    getProviderProfile: protectedProcedure.query(async ({ ctx }) => {
+      return getProviderProfileByUserId(ctx.user.id);
     }),
   }),
 
-  // TODO: add feature routers here, e.g.
-  // todo: router({
-  //   list: protectedProcedure.query(({ ctx }) =>
-  //     db.getUserTodos(ctx.user.id)
-  //   ),
-  // }),
+  // -------------------------------------------------------------------------
+  // Categories
+  // -------------------------------------------------------------------------
+  categories: router({
+    list: publicProcedure.query(async () => {
+      return getAllCategories();
+    }),
+
+    getBySlug: publicProcedure
+      .input(z.object({ slug: z.string() }))
+      .query(async ({ input }) => {
+        const category = await getCategoryBySlug(input.slug);
+        if (!category) throw new TRPCError({ code: "NOT_FOUND" });
+        const subs = await getSubcategoriesByCategoryId(category.id);
+        return { category, subcategories: subs };
+      }),
+
+    listSubcategories: publicProcedure
+      .input(z.object({ categoryId: z.number() }))
+      .query(async ({ input }) => {
+        return getSubcategoriesByCategoryId(input.categoryId);
+      }),
+
+    allSubcategories: publicProcedure.query(async () => {
+      return getAllSubcategories();
+    }),
+
+    // Admin CRUD
+    create: adminProcedure
+      .input(z.object({ name: z.string().min(2), slug: z.string().min(2), icon: z.string().optional(), description: z.string().optional() }))
+      .mutation(async ({ input }) => {
+        await createCategory(input);
+        return { success: true };
+      }),
+
+    update: adminProcedure
+      .input(z.object({ id: z.number(), name: z.string().optional(), icon: z.string().optional(), description: z.string().optional() }))
+      .mutation(async ({ input }) => {
+        const { id, ...data } = input;
+        await updateCategory(id, data);
+        return { success: true };
+      }),
+
+    delete: adminProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ input }) => {
+        await deleteCategory(input.id);
+        return { success: true };
+      }),
+
+    createSubcategory: adminProcedure
+      .input(z.object({ categoryId: z.number(), name: z.string().min(2), slug: z.string().min(2) }))
+      .mutation(async ({ input }) => {
+        await createSubcategory(input);
+        return { success: true };
+      }),
+
+    deleteSubcategory: adminProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ input }) => {
+        await deleteSubcategory(input.id);
+        return { success: true };
+      }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Cities / Locations
+  // -------------------------------------------------------------------------
+  cities: router({
+    search: publicProcedure
+      .input(z.object({ query: z.string().min(1) }))
+      .query(async ({ input }) => {
+        return searchCities(input.query, 20);
+      }),
+
+    list: publicProcedure.query(async () => {
+      return getAllCities();
+    }),
+
+    getById: publicProcedure
+      .input(z.object({ id: z.number() }))
+      .query(async ({ input }) => {
+        return getCityById(input.id);
+      }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Service Requests
+  // -------------------------------------------------------------------------
+  requests: router({
+    create: publicProcedure
+      .input(
+        z.object({
+          categoryId: z.number(),
+          subcategoryId: z.number(),
+          cityId: z.number(),
+          title: z.string().min(5).max(200),
+          description: z.string().min(10),
+          preferredDate: z.string().optional(),
+          urgency: z.enum(["low", "medium", "high"]).optional(),
+          contactName: z.string().min(2).max(120),
+          contactEmail: z.string().email(),
+          contactPhone: z.string().optional(),
+          honeypot: z.string().max(0, "Spam detectado").optional(), // must be empty
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        // Anti-spam: reject if honeypot is filled
+        if (input.honeypot && input.honeypot.length > 0) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Solicitud rechazada." });
+        }
+
+        const request = await createServiceRequest({
+          customerId: ctx.user?.id,
+          categoryId: input.categoryId,
+          subcategoryId: input.subcategoryId,
+          cityId: input.cityId,
+          title: input.title,
+          description: input.description,
+          preferredDate: input.preferredDate ? new Date(input.preferredDate) : undefined,
+          urgency: input.urgency,
+          contactName: input.contactName,
+          contactEmail: input.contactEmail,
+          contactPhone: input.contactPhone,
+        });
+
+        if (!request) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+
+        // Notify matching providers
+        await notifyMatchingProviders(request.id, input.subcategoryId, input.cityId);
+
+        return { id: request.id, success: true };
+      }),
+
+    getById: publicProcedure
+      .input(z.object({ id: z.number() }))
+      .query(async ({ input }) => {
+        const req = await getServiceRequestById(input.id);
+        if (!req) throw new TRPCError({ code: "NOT_FOUND" });
+        // Return limited info (no contact details)
+        return {
+          id: req.id,
+          categoryId: req.categoryId,
+          subcategoryId: req.subcategoryId,
+          cityId: req.cityId,
+          title: req.title,
+          description: req.description,
+          urgency: req.urgency,
+          status: req.status,
+          createdAt: req.createdAt,
+        };
+      }),
+
+    myRequests: protectedProcedure.query(async ({ ctx }) => {
+      return getServiceRequestsByCustomer(ctx.user.id);
+    }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Leads (provider-facing)
+  // -------------------------------------------------------------------------
+  leads: router({
+    list: providerProcedure
+      .input(z.object({ page: z.number().default(0) }))
+      .query(async ({ ctx, input }) => {
+        const leads = await getMatchingLeads(ctx.providerProfile.id, input.page);
+        const unlockedList = await getUnlockedLeads(ctx.providerProfile.id);
+        const unlockedIds = new Set(unlockedList.map(u => u.requestId));
+
+        return leads.map(lead => ({
+          ...lead,
+          isUnlocked: unlockedIds.has(lead.id),
+          unlockCost: UNLOCK_COST,
+        }));
+      }),
+
+    unlock: providerProcedure
+      .input(z.object({ requestId: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        const profile = ctx.providerProfile;
+
+        // Check already unlocked
+        const alreadyUnlocked = await isLeadUnlocked(profile.id, input.requestId);
+        if (alreadyUnlocked) return { success: true, message: "Ya desbloqueado." };
+
+        // Check balance
+        if (profile.tokenBalance < UNLOCK_COST) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Tokens insuficientes para desbloquear este lead." });
+        }
+
+        // Check request exists
+        const request = await getServiceRequestById(input.requestId);
+        if (!request) throw new TRPCError({ code: "NOT_FOUND", message: "Solicitud no encontrada." });
+
+        await unlockLead(profile.id, input.requestId, UNLOCK_COST);
+
+        // Notify provider
+        await createNotification({
+          userId: ctx.user.id,
+          title: "Lead desbloqueado",
+          body: `Has desbloqueado la solicitud: ${request.title}`,
+          type: "lead_unlocked",
+          relatedId: input.requestId,
+        });
+
+        return { success: true };
+      }),
+
+    getUnlocked: providerProcedure
+      .input(z.object({ requestId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const unlocked = await isLeadUnlocked(ctx.providerProfile.id, input.requestId);
+        if (!unlocked) throw new TRPCError({ code: "FORBIDDEN", message: "Debes desbloquear este lead primero." });
+
+        const request = await getServiceRequestById(input.requestId);
+        if (!request) throw new TRPCError({ code: "NOT_FOUND" });
+
+        return request; // Full details including contact info
+      }),
+
+    unlockedList: providerProcedure.query(async ({ ctx }) => {
+      return getUnlockedLeads(ctx.providerProfile.id);
+    }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Tokens
+  // -------------------------------------------------------------------------
+  tokens: router({
+    balance: providerProcedure.query(async ({ ctx }) => {
+      return { balance: ctx.providerProfile.tokenBalance };
+    }),
+
+    transactions: providerProcedure.query(async ({ ctx }) => {
+      return getTokenTransactions(ctx.providerProfile.id);
+    }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Provider Profile
+  // -------------------------------------------------------------------------
+  provider: router({
+    getProfile: providerProcedure.query(async ({ ctx }) => {
+      const subcats = await getProviderSubcategories(ctx.providerProfile.id);
+      const provCities = await getProviderCities(ctx.providerProfile.id);
+      return {
+        profile: ctx.providerProfile,
+        subcategoryIds: subcats.map(s => s.subcategoryId),
+        cityIds: provCities.map(c => c.cityId),
+      };
+    }),
+
+    updateProfile: providerProcedure
+      .input(z.object({
+        bio: z.string().max(500).optional(),
+        phone: z.string().max(30).optional(),
+        subcategoryIds: z.array(z.number()).optional(),
+        cityIds: z.array(z.number()).optional(),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        const { subcategoryIds, cityIds, ...profileData } = input;
+        await updateProviderProfile(ctx.providerProfile.id, profileData);
+        if (subcategoryIds !== undefined) await setProviderSubcategories(ctx.providerProfile.id, subcategoryIds);
+        if (cityIds !== undefined) await setProviderCities(ctx.providerProfile.id, cityIds);
+        return { success: true };
+      }),
+
+    getPublicProfile: publicProcedure
+      .input(z.object({ id: z.number() }))
+      .query(async ({ input }) => {
+        const profile = await getProviderProfileById(input.id);
+        if (!profile) throw new TRPCError({ code: "NOT_FOUND" });
+        const user = await getUserById(profile.userId);
+        const subcats = await getProviderSubcategories(profile.id);
+        const provCities = await getProviderCities(profile.id);
+        const reviewList = await getProviderReviews(profile.id);
+        return {
+          profile: {
+            id: profile.id,
+            bio: profile.bio,
+            avatarUrl: profile.avatarUrl,
+            isVerified: profile.isVerified,
+            avgRating: profile.avgRating,
+            totalReviews: profile.totalReviews,
+            createdAt: profile.createdAt,
+          },
+          user: { name: user?.name, email: user?.email },
+          subcategoryIds: subcats.map(s => s.subcategoryId),
+          cityIds: provCities.map(c => c.cityId),
+          reviews: reviewList,
+        };
+      }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Notifications
+  // -------------------------------------------------------------------------
+  notifications: router({
+    list: protectedProcedure.query(async ({ ctx }) => {
+      return getUserNotifications(ctx.user.id);
+    }),
+
+    markRead: protectedProcedure
+      .input(z.object({ id: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        await markNotificationRead(input.id, ctx.user.id);
+        return { success: true };
+      }),
+
+    markAllRead: protectedProcedure.mutation(async ({ ctx }) => {
+      await markAllNotificationsRead(ctx.user.id);
+      return { success: true };
+    }),
+  }),
+
+  // -------------------------------------------------------------------------
+  // Admin
+  // -------------------------------------------------------------------------
+  admin: router({
+    stats: adminProcedure.query(async () => {
+      const users = await getAllUsers(1000);
+      const requests = await getRecentRequests(1000);
+      const providers = await getAllProviders();
+      const categories = await getAllCategories();
+      // Count unlocks and token totals from token transactions
+      const db = await getDb();
+      let totalUnlocks = 0;
+      let totalTokensInCirculation = 0;
+      if (db) {
+        const { tokenTransactions } = await import('../drizzle/schema');
+        const { count, sum, sql: sqlFn } = await import('drizzle-orm');
+        const unlockCount = await db.select({ c: count() }).from(tokenTransactions).where(sqlFn`${tokenTransactions.delta} < 0`);
+        totalUnlocks = unlockCount[0]?.c ?? 0;
+        const tokenSum = await db.select({ s: sum(tokenTransactions.delta) }).from(tokenTransactions).where(sqlFn`${tokenTransactions.delta} > 0`);
+        totalTokensInCirculation = Number(tokenSum[0]?.s ?? 0);
+      }
+      return {
+        totalUsers: users.length,
+        totalProviders: providers.length,
+        totalRequests: requests.length,
+        openRequests: requests.filter(r => r.status === "open").length,
+        totalUnlocks,
+        totalTokensInCirculation,
+        totalCategories: categories.length,
+        recentRequests: requests.slice(0, 5),
+        recentUsers: users.slice(0, 5),
+      };
+    }),
+
+    listUsers: adminProcedure.query(async () => {
+      return getAllUsers(100);
+    }),
+
+    listRequests: adminProcedure.query(async () => {
+      return getRecentRequests(50);
+    }),
+
+    listProviders: adminProcedure.query(async () => {
+      return getAllProviders();
+    }),
+
+    addTokens: adminProcedure
+      .input(z.object({ email: z.string().email(), amount: z.number().min(1).max(1000), reason: z.string().min(3) }))
+      .mutation(async ({ input }) => {
+        const result = await getProviderByEmail(input.email);
+        if (!result) throw new TRPCError({ code: "NOT_FOUND", message: "Profesional no encontrado con ese email." });
+
+        await adminAddTokens(result.profile.id, input.amount, input.reason);
+
+        await createNotification({
+          userId: result.user.id,
+          title: `+${input.amount} tokens añadidos`,
+          body: `Motivo: ${input.reason}`,
+          type: "token_added",
+        });
+
+        return { success: true };
+      }),
+
+    addTokensToUser: adminProcedure
+      .input(z.object({ userId: z.number(), amount: z.number().min(1).max(1000), reason: z.string().min(3) }))
+      .mutation(async ({ input }) => {
+        const user = await getUserById(input.userId);
+        if (!user) throw new TRPCError({ code: "NOT_FOUND", message: "Usuario no encontrado." });
+        const profile = await getProviderProfileByUserId(input.userId);
+        if (!profile) throw new TRPCError({ code: "NOT_FOUND", message: "Perfil de profesional no encontrado." });
+        await adminAddTokens(profile.id, input.amount, input.reason);
+        await createNotification({
+          userId: input.userId,
+          title: `+${input.amount} tokens añadidos`,
+          body: `Motivo: ${input.reason}`,
+          type: "token_added",
+        });
+        return { success: true };
+      }),
+
+    updateUserRole: adminProcedure
+      .input(z.object({ userId: z.number(), role: z.enum(["user", "provider", "admin"]) }))
+      .mutation(async ({ input }) => {
+        await updateUserRole(input.userId, input.role);
+        if (input.role === "provider") {
+          const existing = await getProviderProfileByUserId(input.userId);
+          if (!existing) await createProviderProfile({ userId: input.userId });
+        }
+        return { success: true };
+      }),
+  }),
 });
 
 export type AppRouter = typeof appRouter;
