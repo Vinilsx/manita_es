@@ -2,51 +2,75 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * Injects environment variables into the HTML file at runtime.
- * This is necessary because Vite replaces VITE_* variables at build time,
- * but in Docker we need to inject them at runtime.
+ * Injects environment variables into the HTML and JS files at runtime.
+ * Replaces both %VAR% patterns and import.meta.env.VAR patterns.
  */
 
 const htmlPath = path.join(process.cwd(), 'dist', 'public', 'index.html');
+const publicDir = path.join(process.cwd(), 'dist', 'public');
 
 if (!fs.existsSync(htmlPath)) {
   console.warn(`[inject-env] HTML file not found at ${htmlPath}`);
   process.exit(0);
 }
 
-let html = fs.readFileSync(htmlPath, 'utf-8');
-
-// Create a script that injects environment variables into window.__ENV__
-const envVars = {
-  VITE_APP_ID: process.env.VITE_APP_ID,
-  VITE_OAUTH_PORTAL_URL: process.env.VITE_OAUTH_PORTAL_URL,
-  VITE_FRONTEND_FORGE_API_KEY: process.env.VITE_FRONTEND_FORGE_API_KEY,
-  VITE_FRONTEND_FORGE_API_URL: process.env.VITE_FRONTEND_FORGE_API_URL,
-  VITE_ANALYTICS_ENDPOINT: process.env.VITE_ANALYTICS_ENDPOINT,
-  VITE_ANALYTICS_WEBSITE_ID: process.env.VITE_ANALYTICS_WEBSITE_ID,
-  VITE_APP_TITLE: process.env.VITE_APP_TITLE,
-  VITE_APP_LOGO: process.env.VITE_APP_LOGO,
+// Define all VITE variables that need to be injected
+const viteVars = {
+  VITE_APP_ID: process.env.VITE_APP_ID || 'dev-app-id',
+  VITE_OAUTH_PORTAL_URL: process.env.VITE_OAUTH_PORTAL_URL || 'https://portal.manus.im',
+  VITE_FRONTEND_FORGE_API_KEY: process.env.VITE_FRONTEND_FORGE_API_KEY || 'dev-frontend-key',
+  VITE_FRONTEND_FORGE_API_URL: process.env.VITE_FRONTEND_FORGE_API_URL || 'https://api.manus.im',
+  VITE_ANALYTICS_ENDPOINT: process.env.VITE_ANALYTICS_ENDPOINT || 'https://analytics.manus.im',
+  VITE_ANALYTICS_WEBSITE_ID: process.env.VITE_ANALYTICS_WEBSITE_ID || 'dev-website-id',
+  VITE_APP_TITLE: process.env.VITE_APP_TITLE || 'Manita',
+  VITE_APP_LOGO: process.env.VITE_APP_LOGO || '/logo.png',
 };
 
-const envScript = `
-<script>
-  window.__ENV__ = ${JSON.stringify(envVars)};
-  // Override import.meta.env for Vite variables
-  if (window.__ENV__.VITE_FRONTEND_FORGE_API_KEY) {
-    const originalKey = window.__ENV__.VITE_FRONTEND_FORGE_API_KEY;
-    // Patch the script src that was built with undefined
-    const scripts = document.querySelectorAll('script[src*="maps/api/js"]');
-    scripts.forEach(script => {
-      if (script.src.includes('key=undefined')) {
-        script.src = script.src.replace('key=undefined', 'key=' + originalKey);
-      }
-    });
-  }
-</script>
-`;
+console.log('[inject-env] Injecting variables:', viteVars);
 
-// Insert the script before the closing body tag
-html = html.replace('</body>', envScript + '</body>');
+// Read HTML
+let html = fs.readFileSync(htmlPath, 'utf-8');
 
+// Replace %VAR% patterns in HTML
+Object.entries(viteVars).forEach(([key, value]) => {
+  const pattern = new RegExp(`%${key}%`, 'g');
+  html = html.replace(pattern, value);
+});
+
+// Replace import.meta.env.VAR patterns in inline scripts
+Object.entries(viteVars).forEach(([key, value]) => {
+  // Match patterns like: import.meta.env.VITE_FRONTEND_FORGE_API_KEY
+  const pattern = new RegExp(`import\\.meta\\.env\\.${key}`, 'g');
+  html = html.replace(pattern, `"${value}"`);
+});
+
+// Write updated HTML
 fs.writeFileSync(htmlPath, html, 'utf-8');
-console.log('[inject-env] Environment variables injected into HTML');
+
+// Also process all JS files in assets
+const assetsDir = path.join(publicDir, 'assets');
+if (fs.existsSync(assetsDir)) {
+  const files = fs.readdirSync(assetsDir);
+  files.forEach(file => {
+    if (file.endsWith('.js')) {
+      const filePath = path.join(assetsDir, file);
+      let content = fs.readFileSync(filePath, 'utf-8');
+      
+      // Replace %VAR% patterns
+      Object.entries(viteVars).forEach(([key, value]) => {
+        const pattern = new RegExp(`%${key}%`, 'g');
+        content = content.replace(pattern, value);
+      });
+      
+      // Replace import.meta.env.VAR patterns
+      Object.entries(viteVars).forEach(([key, value]) => {
+        const pattern = new RegExp(`import\\.meta\\.env\\.${key}`, 'g');
+        content = content.replace(pattern, `"${value}"`);
+      });
+      
+      fs.writeFileSync(filePath, content, 'utf-8');
+    }
+  });
+}
+
+console.log('[inject-env] Environment variables injected into HTML and JS files');
