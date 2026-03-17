@@ -35,4 +35,3 @@ temp
 README.md
 DOCKER_README.md
 docker-compose.yml
-docker-entrypoint.sh
