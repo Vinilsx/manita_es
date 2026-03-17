@@ -17,11 +17,6 @@ if (!fs.existsSync(htmlPath)) {
 // Define all VITE variables that need to be injected
 const viteVars = {
   VITE_APP_ID: process.env.VITE_APP_ID || 'dev-app-id',
-  VITE_OAUTH_PORTAL_URL: process.env.VITE_OAUTH_PORTAL_URL || 'https://portal.manus.im',
-  VITE_FRONTEND_FORGE_API_KEY: process.env.VITE_FRONTEND_FORGE_API_KEY || 'dev-frontend-key',
-  VITE_FRONTEND_FORGE_API_URL: process.env.VITE_FRONTEND_FORGE_API_URL || 'https://api.manus.im',
-  VITE_ANALYTICS_ENDPOINT: process.env.VITE_ANALYTICS_ENDPOINT || 'https://analytics.manus.im',
-  VITE_ANALYTICS_WEBSITE_ID: process.env.VITE_ANALYTICS_WEBSITE_ID || 'dev-website-id',
   VITE_APP_TITLE: process.env.VITE_APP_TITLE || 'Manita',
   VITE_APP_LOGO: process.env.VITE_APP_LOGO || '/logo.png',
 };
