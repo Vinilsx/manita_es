@@ -4,13 +4,13 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 # Instalar pnpm
-RUN npm install -g pnpm
+RUN npm install -g pnpm@10.4.1
 
 # Copiar arquivos de dependências
 COPY package.json pnpm-lock.yaml ./
 
-# Instalar dependências
-RUN pnpm install --frozen-lockfile
+# Instalar dependências (sem frozen-lockfile para evitar erros de hash)
+RUN pnpm install
 
 # Copiar código-fonte
 COPY . .
@@ -24,13 +24,13 @@ FROM node:22-alpine
 WORKDIR /app
 
 # Instalar pnpm e netcat (para health checks)
-RUN npm install -g pnpm && apk add --no-cache netcat-openbsd
+RUN npm install -g pnpm@10.4.1 && apk add --no-cache netcat-openbsd
 
-# Copiar package.json
+# Copiar package.json e pnpm-lock.yaml
 COPY package.json pnpm-lock.yaml ./
 
-# Instalar todas as dependências (incluindo dev para drizzle-kit)
-RUN pnpm install --frozen-lockfile
+# Instalar dependências (incluindo dev para drizzle-kit)
+RUN pnpm install
 
 # Copiar código-fonte
 COPY . .

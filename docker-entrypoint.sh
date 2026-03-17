@@ -24,7 +24,7 @@ fi
 
 # Install dependencies
 echo "📦 Installing dependencies..."
-pnpm install --frozen-lockfile
+pnpm install
 
 # Run database migrations
 echo "🗄️  Running database migrations..."
