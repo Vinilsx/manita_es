@@ -1,7 +1,4 @@
-version: '3.8'
-
 services:
-  # Banco de dados MySQL
   mysql:
     image: mysql:8.0
     container_name: manita-mysql
@@ -16,21 +13,30 @@ services:
       - mysql_data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      timeout: 20s
+      timeout: 5s
       retries: 10
+      interval: 5s
     networks:
       - manita-network
 
-  # Aplicação Node.js (Backend + Frontend)
   app:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.dev
     container_name: manita-app
-    env_file:
-      - .env.docker
+    environment:
+      DATABASE_URL: mysql://manita_user:manita_password_123@mysql:3306/manita_db
+      NODE_ENV: development
+      JWT_SECRET: dev-secret-key-12345
+      VITE_APP_ID: dev-app-id
+      VITE_APP_TITLE: Manita
+      VITE_APP_LOGO: /logo.png
     ports:
       - "3000:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/dist
     depends_on:
       mysql:
         condition: service_healthy

@@ -1,0 +1,21 @@
+# Development Dockerfile - Hot reload via volumes
+FROM node:22-alpine
+
+WORKDIR /app
+
+# Instalar pnpm e ferramentas úteis
+RUN npm install -g pnpm@10.4.1 && \
+    apk add --no-cache netcat-openbsd bash curl
+
+# Copiar apenas package.json e lock file
+COPY package.json pnpm-lock.yaml ./
+COPY patches ./patches
+
+# Instalar dependências
+RUN pnpm install
+
+# Expor porta
+EXPOSE 3000
+
+# Comando para desenvolvimento (hot reload via volumes)
+CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && pnpm dev"]
