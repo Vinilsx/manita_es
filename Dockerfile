@@ -6,10 +6,11 @@ WORKDIR /app
 # Instalar pnpm
 RUN npm install -g pnpm@10.4.1
 
-# Copiar arquivos de dependências
+# Copiar arquivos de dependências e patches PRIMEIRO
 COPY package.json pnpm-lock.yaml ./
+COPY patches ./patches
 
-# Instalar dependências (sem frozen-lockfile para evitar erros de hash)
+# Instalar dependências
 RUN pnpm install
 
 # Copiar código-fonte
@@ -26,8 +27,9 @@ WORKDIR /app
 # Instalar pnpm e netcat (para health checks)
 RUN npm install -g pnpm@10.4.1 && apk add --no-cache netcat-openbsd
 
-# Copiar package.json e pnpm-lock.yaml
+# Copiar arquivos de dependências e patches PRIMEIRO
 COPY package.json pnpm-lock.yaml ./
+COPY patches ./patches
 
 # Instalar dependências (incluindo dev para drizzle-kit)
 RUN pnpm install
