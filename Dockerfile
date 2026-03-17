@@ -39,7 +39,6 @@ COPY . .
 
 # Copiar build do stage anterior
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/client/dist ./client/dist
 
 # Expor porta
 EXPOSE 3000
