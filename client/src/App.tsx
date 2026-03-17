@@ -13,7 +13,6 @@ import Profesionales from "./pages/Profesionales";
 import SolicitarServicio from "./pages/SolicitarServicio";
 import SolicitudSuccess from "./pages/SolicitudSuccess";
 import Notificaciones from "./pages/Notificaciones";
-import LocalLogin from "./pages/LocalLogin";
 
 // Pro pages
 import ProDashboard from "./pages/pro/Dashboard";
@@ -34,7 +33,6 @@ function Router() {
     <Switch>
       {/* Public */}
       <Route path="/" component={Home} />
-      <Route path="/login" component={LocalLogin} />
       <Route path="/categorias" component={Categories} />
       <Route path="/categorias/:slug" component={CategoryDetail} />
       <Route path="/profesionales" component={Profesionales} />
