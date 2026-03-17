@@ -6,7 +6,7 @@ WORKDIR /app
 # Instalar pnpm
 RUN npm install -g pnpm@10.4.1
 
-# Copiar arquivos de dependências e patches PRIMEIRO
+# Copiar arquivos de dependências e patches
 COPY package.json pnpm-lock.yaml ./
 COPY patches ./patches
 
@@ -27,7 +27,7 @@ WORKDIR /app
 # Instalar pnpm e netcat (para health checks)
 RUN npm install -g pnpm@10.4.1 && apk add --no-cache netcat-openbsd
 
-# Copiar arquivos de dependências e patches PRIMEIRO
+# Copiar arquivos de dependências e patches
 COPY package.json pnpm-lock.yaml ./
 COPY patches ./patches
 
@@ -41,12 +41,8 @@ COPY . .
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/client/dist ./client/dist
 
-# Copiar entrypoint script
-COPY docker-entrypoint.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
-
 # Expor porta
 EXPOSE 3000
 
-# Usar entrypoint script
-ENTRYPOINT ["docker-entrypoint.sh"]
+# Comando para iniciar
+CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && pnpm start"]
