@@ -13,6 +13,7 @@ build/
 .env.development.local
 .env.test.local
 .env.production.local
+# .env.docker is committed (contains safe defaults for local development)
 
 # IDE and editor files
 .vscode/
