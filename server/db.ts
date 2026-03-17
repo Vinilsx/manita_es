@@ -80,6 +80,13 @@ export async function getUserById(id: number) {
   return result[0];
 }
 
+export async function getUserByEmail(email: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  return result[0];
+}
+
 export async function updateUserRole(userId: number, role: "user" | "admin" | "provider" | "customer") {
   const db = await getDb();
   if (!db) return;

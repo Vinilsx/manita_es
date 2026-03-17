@@ -1,184 +1,199 @@
-# 🐳 Rodando Manita com Docker
+# Manita - Guía Docker
 
-Este projeto está configurado para rodar completamente em Docker com um único comando.
+Este proyecto funciona 100% de forma independiente con Docker. No requiere servicios externos.
 
-## ⚡ Quick Start (1 Comando)
+## Quick Start
 
 ```bash
+# Clonar el repositorio
+git clone <tu-repo-url> manita
+cd manita
+
+# Iniciar todo con un solo comando
 docker-compose up
 ```
 
-Pronto! A aplicação estará rodando em **http://localhost:3000**
+La aplicación estará disponible en **http://localhost:3000**
 
----
+## Qué Ocurre Automáticamente
 
-## 📋 O que Acontece Automaticamente
+Cuando ejecutas `docker-compose up`:
 
-Quando você executa `docker-compose up`, o seguinte ocorre:
+1. **MySQL 8.0** se inicia y crea la base de datos `manita_db`
+2. **La aplicación espera** a que MySQL esté listo (health check)
+3. **Se instalan las dependencias** (`pnpm install`)
+4. **Se ejecutan las migraciones** (`drizzle-kit migrate`)
+5. **Se insertan los datos iniciales** (12 categorías, 50+ subcategorías, 40 ciudades españolas)
+6. **El servidor de desarrollo se inicia** con hot-reload en el puerto 3000
 
-1. **MySQL inicia** e cria o banco de dados `manita_db`
-2. **Aplicação aguarda** MySQL ficar pronto (health check)
-3. **Dependências são instaladas** (pnpm install)
-4. **Migrações são executadas** (drizzle-kit migrate)
-5. **Build é feito** (vite build + esbuild)
-6. **Servidor inicia** na porta 3000
+Todo es automático — solo necesitas `docker-compose up`.
 
-Tudo é automático — você não precisa fazer nada além de `docker-compose up`
+## Configuración
 
----
+### Variables de Entorno
 
-## 🔧 Configuração
+El archivo `.env.docker` contiene todas las variables necesarias. Los valores por defecto funcionan para desarrollo local.
 
-### Variáveis de Ambiente
+| Variable | Valor por defecto | Descripción |
+|----------|-------------------|-------------|
+| `DATABASE_URL` | `mysql://manita_user:...@mysql:3306/manita_db` | Cadena de conexión MySQL |
+| `JWT_SECRET` | `dev-secret-key-change-in-production` | Secreto para firmar JWT |
+| `VITE_APP_ID` | `dev-app-id` | Identificador de la aplicación |
+| `VITE_APP_TITLE` | `Manita` | Título de la aplicación |
+| `VITE_APP_LOGO` | `/logo.png` | Ruta del logo |
+| `NODE_ENV` | `development` | Modo del entorno |
+| `PORT` | `3000` | Puerto del servidor |
 
-O arquivo `.env.docker` contém todas as variáveis necessárias. Para desenvolvimento local, os valores padrão funcionam.
+Para **producción**, cambia `JWT_SECRET` por una cadena aleatoria segura.
 
-Para **produção**, você deve alterar:
-- `JWT_SECRET` — Gere uma chave segura
-- `VITE_APP_ID` — Seu ID de aplicação Manus
-- `OWNER_OPEN_ID` — Seu OpenID
-- Todas as chaves de API
+### Base de Datos
 
-### Banco de Dados
+| Propiedad | Valor |
+|-----------|-------|
+| Host | `mysql` (dentro de Docker) o `localhost` (desde fuera) |
+| Puerto | `3306` |
+| Usuario | `manita_user` |
+| Contraseña | `manita_password_123` |
+| Base de datos | `manita_db` |
 
-- **Host:** mysql (dentro do Docker) ou localhost (de fora)
-- **Porta:** 3306
-- **Usuário:** manita_user
-- **Senha:** manita_password_123
-- **Database:** manita_db
+## Comandos Docker
 
----
-
-## 📦 Comandos Úteis
-
-### Iniciar em Background
 ```bash
+# Iniciar en modo desarrollo (con hot-reload)
+docker-compose up
+
+# Iniciar en segundo plano
 docker-compose up -d
-```
 
-### Ver Logs
-```bash
-docker-compose logs -f app
-```
+# Reconstruir después de cambios en el código
+docker-compose up --build
 
-### Parar Containers
-```bash
+# Detener todos los servicios
 docker-compose down
-```
 
-### Remover Dados (Limpar Banco)
-```bash
+# Detener y eliminar datos (inicio limpio)
 docker-compose down -v
+
+# Ver logs
+docker-compose logs -f app
+
+# Acceder a MySQL CLI
+docker exec -it manita-mysql mysql -u manita_user -pmanita_password_123 manita_db
+
+# Ejecutar build de producción
+docker-compose -f docker-compose.prod.yml up --build
 ```
 
-### Reconstruir Imagem
-```bash
-docker-compose build --no-cache
-```
-
-### Executar Comando no Container
-```bash
-docker-compose exec app pnpm test
-docker-compose exec app pnpm db:push
-```
-
-### Acessar Shell
-```bash
-docker-compose exec app sh
-```
-
-### Acessar MySQL CLI
-```bash
-docker-compose exec mysql mysql -u manita_user -p manita_db
-# Senha: manita_password_123
-```
-
----
-
-## 🐛 Troubleshooting
-
-### Erro: "Port 3000 is already in use"
-Mude a porta no `docker-compose.yml`:
-```yaml
-ports:
-  - "3001:3000"  # Agora acesse http://localhost:3001
-```
-
-### Erro: "MySQL connection refused"
-Aguarde alguns segundos. MySQL leva tempo para iniciar. Os logs mostram quando está pronto:
-```bash
-docker-compose logs mysql
-```
-
-### Erro: "Cannot find module"
-Limpe tudo e comece novamente:
-```bash
-docker-compose down -v
-docker-compose build --no-cache
-docker-compose up
-```
-
-### Erro: "Database does not exist"
-As migrações são executadas automaticamente. Se falhar, execute manualmente:
-```bash
-docker-compose exec app pnpm exec drizzle-kit migrate
-```
-
----
-
-## 🔐 Segurança
-
-### Desenvolvimento Local
-Os valores em `.env.docker` são seguros para desenvolvimento local.
-
-### Produção
-Antes de fazer deploy:
-1. Altere `JWT_SECRET` para uma chave aleatória forte
-2. Configure credenciais reais de OAuth
-3. Use secrets do Docker para credenciais sensíveis
-4. Configure HTTPS com certificados SSL
-5. Use variáveis de ambiente do seu servidor
-
----
-
-## 📚 Estrutura do Projeto
+## Estructura del Proyecto
 
 ```
 manita/
-├── client/                 # Frontend React
-├── server/                 # Backend Node.js + tRPC
-├── drizzle/                # Schema e migrações
-├── Dockerfile              # Imagem da aplicação
-├── docker-compose.yml      # Orquestração
-├── docker-entrypoint.sh    # Script de inicialização
-├── .env.docker             # Variáveis de ambiente
-└── DOCKER_README.md        # Este arquivo
+├── client/               # Frontend React (Vite + Tailwind CSS)
+│   ├── src/
+│   │   ├── pages/        # Componentes de página
+│   │   ├── components/   # Componentes UI reutilizables
+│   │   └── App.tsx       # Rutas
+│   └── index.html
+├── server/               # Backend Express + tRPC
+│   ├── _core/            # Infraestructura del servidor
+│   │   ├── index.ts      # Punto de entrada del servidor
+│   │   ├── localAuth.ts  # Autenticación JWT local
+│   │   └── context.ts    # Contexto tRPC con auth
+│   ├── db.ts             # Helpers de consultas a BD
+│   ├── routers.ts        # Procedimientos API tRPC
+│   └── seed-docker.mjs   # Script de datos iniciales
+├── drizzle/              # Esquema y migraciones de BD
+│   └── schema.ts         # Definiciones de tablas
+├── Dockerfile            # Build multi-stage para producción
+├── Dockerfile.dev        # Desarrollo con hot-reload
+├── docker-compose.yml    # Orquestación de desarrollo
+├── docker-compose.prod.yml # Orquestación de producción
+├── .env.docker           # Variables de entorno
+└── DOCKER_README.md      # Este archivo
 ```
 
----
+## Autenticación
 
-## 🚀 Próximos Passos
+La aplicación usa **autenticación JWT local** (email + contraseña):
 
-1. **Customize as variáveis** em `.env.docker` conforme necessário
-2. **Teste a aplicação** em http://localhost:3000
-3. **Faça seed de dados** se necessário
-4. **Deploy em produção** usando Docker Compose ou Kubernetes
+- Regístrate en `/login` (pestaña "Registrarse")
+- Inicia sesión en `/login` (pestaña "Iniciar Sesión")
+- Las sesiones se almacenan como cookies JWT
+- No se requiere proveedor OAuth externo
 
----
+### Hacer un Usuario Admin
 
-## 💡 Dicas
+Conéctate a MySQL y ejecuta:
 
-- Use `docker-compose logs -f` para monitorar em tempo real
-- Use `docker-compose ps` para ver status dos containers
-- Use `docker-compose exec` para executar comandos sem entrar no shell
-- Use volumes para persistir dados entre reinicializações
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'tu@email.com';
+```
 
----
+O vía Docker:
 
-## 📞 Suporte
+```bash
+docker exec -it manita-mysql mysql -u manita_user -pmanita_password_123 manita_db \
+  -e "UPDATE users SET role = 'admin' WHERE email = 'tu@email.com';"
+```
 
-Se tiver problemas:
-1. Verifique os logs: `docker-compose logs`
-2. Confirme que Docker está rodando
-3. Verifique se as portas 3000 e 3306 estão disponíveis
-4. Limpe tudo: `docker-compose down -v && docker-compose up`
+## Funcionalidades
+
+- **Landing page** con 12 categorías de servicio y 50+ subcategorías
+- **Asistente multi-paso** para solicitar servicios (categoría, subcategoría, ciudad, descripción)
+- **Dashboard profesional** con gestión de leads
+- **Sistema de tokens** (los profesionales gastan tokens para desbloquear datos de contacto)
+- **Panel de administración** para gestionar usuarios, categorías y tokens
+- **Sistema de notificaciones** para nuevos leads y actualizaciones de tokens
+- **Selector de ciudades** con 40 ciudades principales de España
+- **Diseño responsive** con paleta de colores naranja
+
+## Stack Tecnológico
+
+- **Frontend:** React 19, TypeScript, Tailwind CSS 4, Vite
+- **Backend:** Node.js, Express, tRPC
+- **Base de datos:** MySQL 8.0, Drizzle ORM
+- **Auth:** JWT (email/contraseña local)
+- **Contenedor:** Docker, docker-compose
+
+## Solución de Problemas
+
+### Las categorías no aparecen
+
+Si las categorías no aparecen en la landing page, el script de seed puede no haberse ejecutado:
+
+```bash
+# Verificar si existen datos de seed
+docker exec -it manita-mysql mysql -u manita_user -pmanita_password_123 manita_db \
+  -e "SELECT COUNT(*) FROM categories;"
+
+# Re-ejecutar seed manualmente
+docker exec -it manita-app node server/seed-docker.mjs
+```
+
+### Login devuelve 404
+
+Asegúrate de que el contenedor de la aplicación esté ejecutándose:
+
+```bash
+docker-compose ps
+docker-compose logs app
+```
+
+### Inicio limpio
+
+```bash
+docker-compose down -v
+docker-compose up --build
+```
+
+Esto elimina todos los datos y reconstruye desde cero.
+
+## Notas para Windows
+
+- Usa **Docker Desktop** para Windows
+- Asegúrate de que WSL 2 esté habilitado para mejor rendimiento
+- Los finales de línea deben ser LF (no CRLF) — configura Git:
+  ```bash
+  git config core.autocrlf input
+  ```
+- Si los volúmenes no se sincronizan, reinicia Docker Desktop

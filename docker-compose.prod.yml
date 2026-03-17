@@ -25,13 +25,10 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: manita-app-prod
+    env_file:
+      - .env.docker
     environment:
-      DATABASE_URL: ${DATABASE_URL}
       NODE_ENV: production
-      JWT_SECRET: ${JWT_SECRET}
-      VITE_APP_ID: ${VITE_APP_ID}
-      VITE_APP_TITLE: ${VITE_APP_TITLE}
-      VITE_APP_LOGO: ${VITE_APP_LOGO}
     ports:
       - "3000:3000"
     depends_on:

@@ -15,6 +15,13 @@
       "when": 1771860600400,
       "tag": "0001_mean_sunspot",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1773773545415,
+      "tag": "0002_empty_true_believers",
+      "breakpoints": true
     }
   ]
 }

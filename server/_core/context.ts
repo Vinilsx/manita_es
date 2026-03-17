@@ -1,6 +1,10 @@
 import type { CreateExpressContextOptions } from "@trpc/server/adapters/express";
 import type { User } from "../../drizzle/schema";
-import { sdk } from "./sdk";
+import { COOKIE_NAME } from "@shared/const";
+import { parse as parseCookieHeader } from "cookie";
+import { jwtVerify } from "jose";
+import { ENV } from "./env";
+import * as db from "../db";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -14,9 +18,20 @@ export async function createContext(
   let user: User | null = null;
 
   try {
-    user = await sdk.authenticateRequest(opts.req);
-  } catch (error) {
-    // Authentication is optional for public procedures.
+    const cookieHeader = opts.req.headers.cookie;
+    if (cookieHeader) {
+      const cookies = parseCookieHeader(cookieHeader);
+      const token = cookies[COOKIE_NAME];
+      if (token) {
+        const secret = new TextEncoder().encode(ENV.cookieSecret);
+        const { payload } = await jwtVerify(token, secret, { algorithms: ["HS256"] });
+        const openId = payload.openId as string;
+        if (openId) {
+          user = (await db.getUserByOpenId(openId)) ?? null;
+        }
+      }
+    }
+  } catch {
     user = null;
   }
 

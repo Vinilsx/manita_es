@@ -29,7 +29,6 @@ temp
 .manus
 README.md
 DOCKER_README.md
-docker-compose.prod.yml
 .env.example
 .env.local
 .env.*.local

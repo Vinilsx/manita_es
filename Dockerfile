@@ -23,18 +23,18 @@ WORKDIR /app
 RUN npm install -g pnpm@10.4.1 && \
     apk add --no-cache netcat-openbsd bash curl
 
-# Copiar apenas o necessário do builder
+# Copy package files and install production dependencies
 COPY package.json pnpm-lock.yaml ./
 COPY patches ./patches
 COPY drizzle ./drizzle
+COPY server/seed-docker.mjs ./server/seed-docker.mjs
 
-# Instalar apenas dependências de produção
 RUN pnpm install --prod
 
-# Copiar build do builder
+# Copy build output from builder
 COPY --from=builder /app/dist ./dist
 
 EXPOSE 3000
 
-# Migrations + Start
-CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && pnpm start"]
+# Run migrations, seed data, then start production server
+CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && node server/seed-docker.mjs && pnpm start"]

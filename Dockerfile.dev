@@ -17,5 +17,5 @@ RUN pnpm install
 # Expor porta
 EXPOSE 3000
 
-# Comando para desenvolvimento (hot reload via volumes)
-CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && pnpm dev"]
+# Run migrations, seed data, then start dev server with hot reload
+CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && node server/seed-docker.mjs && pnpm dev"]
