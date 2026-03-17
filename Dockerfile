@@ -43,5 +43,8 @@ COPY --from=builder /app/dist ./dist
 # Expor porta
 EXPOSE 3000
 
+# Injetar variáveis de ambiente no HTML
+RUN node server/inject-env.mjs
+
 # Comando para iniciar
-CMD ["sh", "-c", "pnpm exec drizzle-kit migrate && pnpm start"]
+CMD ["sh", "-c", "node server/inject-env.mjs && pnpm exec drizzle-kit migrate && pnpm start"]
