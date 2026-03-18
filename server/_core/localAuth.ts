@@ -56,6 +56,7 @@ export function registerLocalAuthRoutes(app: Express) {
         name: name || email.split("@")[0],
         email,
         loginMethod: `local:${hashedPassword}`,
+        role: "provider",
         lastSignedIn: new Date(),
       });
 
@@ -63,6 +64,11 @@ export function registerLocalAuthRoutes(app: Express) {
       if (!user) {
         res.status(500).json({ error: "Error al crear usuario." });
         return;
+      }
+
+      const existingProfile = await db.getProviderProfileByUserId(user.id);
+      if (!existingProfile) {
+        await db.createProviderProfile({ userId: user.id });
       }
 
       const token = await createSessionToken(openId, user.name || "");
@@ -91,6 +97,11 @@ export function registerLocalAuthRoutes(app: Express) {
         return;
       }
 
+      if (user.role !== "provider" && user.role !== "admin") {
+        res.status(403).json({ error: "Solo profesionales pueden iniciar sesión." });
+        return;
+      }
+
       // Verify password
       const hashedPassword = await hashPassword(password);
       const storedHash = user.loginMethod?.replace("local:", "") || "";
@@ -101,6 +112,13 @@ export function registerLocalAuthRoutes(app: Express) {
 
       // Update last signed in
       await db.upsertUser({ openId: user.openId, lastSignedIn: new Date() });
+
+      if (user.role === "provider") {
+        const profile = await db.getProviderProfileByUserId(user.id);
+        if (!profile) {
+          await db.createProviderProfile({ userId: user.id });
+        }
+      }
 
       const token = await createSessionToken(user.openId, user.name || "");
       const cookieOptions = getSessionCookieOptions(req);

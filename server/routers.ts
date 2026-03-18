@@ -91,14 +91,12 @@ export const appRouter = router({
     }),
 
     setupRole: protectedProcedure
-      .input(z.object({ role: z.enum(["customer", "provider"]) }))
+      .input(z.object({ role: z.enum(["provider"]) }))
       .mutation(async ({ ctx, input }) => {
         await updateUserRole(ctx.user.id, input.role);
-        if (input.role === "provider") {
-          const existing = await getProviderProfileByUserId(ctx.user.id);
-          if (!existing) {
-            await createProviderProfile({ userId: ctx.user.id });
-          }
+        const existing = await getProviderProfileByUserId(ctx.user.id);
+        if (!existing) {
+          await createProviderProfile({ userId: ctx.user.id });
         }
         return { success: true };
       }),
