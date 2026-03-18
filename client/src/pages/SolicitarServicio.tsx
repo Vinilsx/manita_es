@@ -43,7 +43,10 @@ const wizardSchema = z.object({
   urgency: z.enum(["low", "medium", "high"]).optional(),
   contactName: z.string().min(2, "Introduce tu nombre completo"),
   contactEmail: z.string().email("Introduce un email válido"),
-  contactPhone: z.string().optional(),
+  contactPhone: z
+    .string()
+    .min(6, "Introduce un teléfono válido")
+    .max(30, "El teléfono es demasiado largo"),
   honeypot: z.string().max(0).optional(),
 });
 
@@ -129,7 +132,7 @@ export default function SolicitarServicio() {
     if (step === 1) fieldsToValidate = ["categoryId", "subcategoryId"];
     if (step === 2) fieldsToValidate = ["title", "description"];
     if (step === 3) fieldsToValidate = ["cityId"];
-    if (step === 4) fieldsToValidate = ["contactName", "contactEmail"];
+    if (step === 4) fieldsToValidate = ["contactName", "contactEmail", "contactPhone"];
 
     const valid = await form.trigger(fieldsToValidate);
     if (valid) setStep(s => Math.min(s + 1, 5));
@@ -406,11 +409,12 @@ export default function SolicitarServicio() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="contactPhone" className="font-semibold">Teléfono (opcional)</Label>
+                  <Label htmlFor="contactPhone" className="font-semibold">Teléfono <span className="text-destructive">*</span></Label>
                   <div className="relative">
                     <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input id="contactPhone" type="tel" placeholder="+34 600 000 000" className="pl-9" {...form.register("contactPhone")} />
+                    <Input id="contactPhone" type="tel" placeholder="+34 600 000 000" className={`pl-9 ${errors.contactPhone ? "border-destructive" : ""}`} {...form.register("contactPhone")} />
                   </div>
+                  {errors.contactPhone && <p className="text-xs text-destructive">{errors.contactPhone.message}</p>}
                 </div>
               </div>
             )}
@@ -434,7 +438,7 @@ export default function SolicitarServicio() {
                     { label: "Urgencia", value: URGENCY_OPTIONS.find(o => o.value === watch("urgency"))?.label ?? "Normal" },
                     { label: "Nombre", value: watch("contactName") },
                     { label: "Email", value: watch("contactEmail") },
-                    ...(watch("contactPhone") ? [{ label: "Teléfono", value: watch("contactPhone")! }] : []),
+                    { label: "Teléfono", value: watch("contactPhone") },
                   ].map(item => (
                     <div key={item.label} className="flex gap-3 p-4 rounded-xl bg-secondary/50 border border-border/60">
                       <span className="text-xs font-semibold text-muted-foreground w-24 shrink-0 pt-0.5">{item.label}</span>

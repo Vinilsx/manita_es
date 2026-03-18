@@ -91,14 +91,12 @@ export const appRouter = router({
     }),
 
     setupRole: protectedProcedure
-      .input(z.object({ role: z.enum(["customer", "provider"]) }))
+      .input(z.object({ role: z.enum(["provider"]) }))
       .mutation(async ({ ctx, input }) => {
         await updateUserRole(ctx.user.id, input.role);
-        if (input.role === "provider") {
-          const existing = await getProviderProfileByUserId(ctx.user.id);
-          if (!existing) {
-            await createProviderProfile({ userId: ctx.user.id });
-          }
+        const existing = await getProviderProfileByUserId(ctx.user.id);
+        if (!existing) {
+          await createProviderProfile({ userId: ctx.user.id });
         }
         return { success: true };
       }),
@@ -210,7 +208,7 @@ export const appRouter = router({
           urgency: z.enum(["low", "medium", "high"]).optional(),
           contactName: z.string().min(2).max(120),
           contactEmail: z.string().email(),
-          contactPhone: z.string().optional(),
+          contactPhone: z.string().min(6).max(30),
           honeypot: z.string().max(0, "Spam detectado").optional(), // must be empty
         })
       )

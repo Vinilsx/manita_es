@@ -83,7 +83,7 @@ export default function Login() {
               Manita
             </span>
           </a>
-          <p className="text-muted-foreground mt-2">Tu pedido, tu manita</p>
+          <p className="text-muted-foreground mt-2">Acceso para profesionales</p>
         </div>
 
         <Card className="border-orange-100 shadow-lg">
@@ -140,7 +140,7 @@ export default function Login() {
               {/* Register Tab */}
               <TabsContent value="register" className="mt-0">
                 <CardTitle className="text-lg mb-1">Crear cuenta</CardTitle>
-                <CardDescription className="mb-4">Regístrate para empezar a usar Manita</CardDescription>
+                <CardDescription className="mb-4">Regístrate como profesional para empezar a usar Manita</CardDescription>
                 <form onSubmit={handleRegister} className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="register-name">Nombre</Label>
@@ -197,7 +197,7 @@ export default function Login() {
         </Card>
 
         <p className="text-center text-xs text-muted-foreground mt-4">
-          Al registrarte, aceptas nuestros términos de servicio y política de privacidad.
+          Registro exclusivo para profesionales. Al registrarte, aceptas nuestros términos y política de privacidad.
         </p>
       </div>
     </div>
