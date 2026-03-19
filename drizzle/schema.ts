@@ -211,3 +211,21 @@ export const notifications = mysqlTable("notifications", {
 });
 
 export type Notification = typeof notifications.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Service Request Images
+// ---------------------------------------------------------------------------
+export const serviceRequestImages = mysqlTable("serviceRequestImages", {
+  id: int("id").autoincrement().primaryKey(),
+  requestId: int("requestId").references(() => serviceRequests.id, { onDelete: "cascade" }),
+  uploadToken: varchar("uploadToken", { length: 64 }).notNull().unique(),
+  storageKey: varchar("storageKey", { length: 255 }).notNull(),
+  url: varchar("url", { length: 500 }).notNull(),
+  mimeType: varchar("mimeType", { length: 50 }).notNull(),
+  sizeBytes: int("sizeBytes").notNull(),
+  originalName: varchar("originalName", { length: 255 }),
+  sortOrder: int("sortOrder").default(0).notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type ServiceRequestImage = typeof serviceRequestImages.$inferSelect;

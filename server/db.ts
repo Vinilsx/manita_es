@@ -10,6 +10,7 @@ import {
   providerCities,
   providerProfiles,
   reviews,
+  serviceRequestImages,
   serviceRequests,
   subcategories,
   tokenTransactions,
@@ -278,6 +279,69 @@ export async function getServiceRequestById(id: number) {
   return result[0];
 }
 
+export async function createPendingRequestImage(data: {
+  uploadToken: string;
+  storageKey: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  originalName?: string;
+}) {
+  const db = await getDb();
+  if (!db) throw new Error("DB not available");
+  await db.insert(serviceRequestImages).values(data);
+}
+
+export async function getPendingRequestImages(uploadTokens: string[]) {
+  if (uploadTokens.length === 0) return [];
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(serviceRequestImages)
+    .where(
+      and(
+        inArray(serviceRequestImages.uploadToken, uploadTokens),
+        sql`${serviceRequestImages.requestId} IS NULL`
+      )
+    );
+}
+
+export async function attachRequestImages(
+  requestId: number,
+  images: Array<{
+    id: number;
+    storageKey: string;
+    url: string;
+    sortOrder: number;
+  }>
+) {
+  const db = await getDb();
+  if (!db) throw new Error("DB not available");
+
+  for (const image of images) {
+    await db
+      .update(serviceRequestImages)
+      .set({
+        requestId,
+        storageKey: image.storageKey,
+        url: image.url,
+        sortOrder: image.sortOrder,
+      })
+      .where(eq(serviceRequestImages.id, image.id));
+  }
+}
+
+export async function getRequestImages(requestId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(serviceRequestImages)
+    .where(eq(serviceRequestImages.requestId, requestId))
+    .orderBy(serviceRequestImages.sortOrder, serviceRequestImages.id);
+}
+
 export async function updateRequestConfirmationStatus(
   requestId: number,
   status: "pending" | "sent" | "failed"
@@ -331,12 +395,17 @@ export async function getMatchingLeads(providerId: number, page = 0, pageSize = 
     categoryId: serviceRequests.categoryId,
     subcategoryId: serviceRequests.subcategoryId,
     cityId: serviceRequests.cityId,
+    cityName: cities.name,
+    cityProvince: cities.province,
+    cityCommunity: cities.community,
     title: serviceRequests.title,
+    description: serviceRequests.description,
     urgency: serviceRequests.urgency,
     status: serviceRequests.status,
     createdAt: serviceRequests.createdAt,
   })
     .from(serviceRequests)
+    .innerJoin(cities, eq(serviceRequests.cityId, cities.id))
     .where(
       and(
         inArray(serviceRequests.subcategoryId, subcatIds),

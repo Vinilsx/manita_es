@@ -2,14 +2,21 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
+import {
+  REQUEST_IMAGE_MAX_BYTES,
+  REQUEST_IMAGE_MAX_COUNT,
+  REQUEST_IMAGE_MAX_TOTAL_BYTES,
+} from "@shared/request-images";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { getDb } from './db';
 import {
   adminAddTokens,
+  attachRequestImages,
   createCategory,
   createNotification,
+  createPendingRequestImage,
   createProviderProfile,
   createServiceRequest,
   createSubcategory,
@@ -23,11 +30,13 @@ import {
   getCategoryBySlug,
   getCityById,
   getMatchingLeads,
+  getPendingRequestImages,
   getProviderByEmail,
   getProviderCities,
   getProviderProfileById,
   getProviderProfileByUserId,
   getProviderReviews,
+  getRequestImages,
   getProviderSubcategories,
   getRecentRequests,
   getServiceRequestById,
@@ -52,6 +61,7 @@ import {
   updateUserRole,
 } from "./db";
 import { sendRequestConfirmationEmail } from "./email";
+import { moveRequestImageToAttached, storeRequestImageUpload } from "./request-images";
 
 // ---------------------------------------------------------------------------
 // Middleware: provider guard
@@ -224,6 +234,7 @@ export const appRouter = router({
           contactEmail: z.string().email(),
           contactPhone: spanishPhoneSchema,
           contactPhoneAlt: optionalSpanishPhoneSchema,
+          imageTokens: z.array(z.string().min(10)).max(REQUEST_IMAGE_MAX_COUNT).optional(),
           honeypot: z.string().max(0, "Spam detectado").optional(), // must be empty
         })
       )
@@ -231,6 +242,17 @@ export const appRouter = router({
         // Anti-spam: reject if honeypot is filled
         if (input.honeypot && input.honeypot.length > 0) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Solicitud rechazada." });
+        }
+
+        const imageTokens = input.imageTokens ?? [];
+        const pendingImages = await getPendingRequestImages(imageTokens);
+        if (pendingImages.length !== imageTokens.length) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Algunas imágenes subidas ya no están disponibles." });
+        }
+
+        const totalImageBytes = pendingImages.reduce((sum, image) => sum + image.sizeBytes, 0);
+        if (pendingImages.length > REQUEST_IMAGE_MAX_COUNT || totalImageBytes > REQUEST_IMAGE_MAX_TOTAL_BYTES) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Las imágenes exceden los límites permitidos." });
         }
 
         const request = await createServiceRequest({
@@ -249,6 +271,27 @@ export const appRouter = router({
         });
 
         if (!request) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+
+        if (pendingImages.length > 0) {
+          const attachedImages = await Promise.all(
+            imageTokens.map(async (uploadToken, index) => {
+              const image = pendingImages.find(item => item.uploadToken === uploadToken);
+              if (!image) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: "Imagen no encontrada." });
+              }
+
+              const moved = await moveRequestImageToAttached(image.storageKey, request.id, index);
+              return {
+                id: image.id,
+                storageKey: moved.storageKey,
+                url: moved.url,
+                sortOrder: index,
+              };
+            })
+          );
+
+          await attachRequestImages(request.id, attachedImages);
+        }
 
         try {
           await sendRequestConfirmationEmail({
@@ -279,6 +322,7 @@ export const appRouter = router({
       .query(async ({ input }) => {
         const req = await getServiceRequestById(input.id);
         if (!req) throw new TRPCError({ code: "NOT_FOUND" });
+        const images = await getRequestImages(req.id);
         // Return limited info (no contact details)
         return {
           id: req.id,
@@ -290,6 +334,35 @@ export const appRouter = router({
           urgency: req.urgency,
           status: req.status,
           createdAt: req.createdAt,
+          images,
+        };
+      }),
+
+    uploadImage: publicProcedure
+      .input(
+        z.object({
+          originalName: z.string().min(1).max(255).optional(),
+          contentBase64: z.string().min(20),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const stored = await storeRequestImageUpload({
+          base64Content: input.contentBase64,
+          originalName: input.originalName,
+        });
+
+        if (stored.sizeBytes > REQUEST_IMAGE_MAX_BYTES) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "La imagen supera el tamaño máximo permitido." });
+        }
+
+        await createPendingRequestImage(stored);
+
+        return {
+          uploadToken: stored.uploadToken,
+          url: stored.url,
+          mimeType: stored.mimeType,
+          sizeBytes: stored.sizeBytes,
+          originalName: stored.originalName,
         };
       }),
 
@@ -309,11 +382,14 @@ export const appRouter = router({
         const unlockedList = await getUnlockedLeads(ctx.providerProfile.id);
         const unlockedIds = new Set(unlockedList.map(u => u.requestId));
 
-        return leads.map(lead => ({
-          ...lead,
-          isUnlocked: unlockedIds.has(lead.id),
-          unlockCost: UNLOCK_COST,
-        }));
+        return Promise.all(
+          leads.map(async lead => ({
+            ...lead,
+            images: await getRequestImages(lead.id),
+            isUnlocked: unlockedIds.has(lead.id),
+            unlockCost: UNLOCK_COST,
+          }))
+        );
       }),
 
     unlock: providerProcedure
@@ -356,8 +432,9 @@ export const appRouter = router({
 
         const request = await getServiceRequestById(input.requestId);
         if (!request) throw new TRPCError({ code: "NOT_FOUND" });
+        const images = await getRequestImages(input.requestId);
 
-        return request; // Full details including contact info
+        return { ...request, images }; // Full details including contact info
       }),
 
     unlockedList: providerProcedure.query(async ({ ctx }) => {
