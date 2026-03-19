@@ -139,6 +139,9 @@ export const serviceRequests = mysqlTable("serviceRequests", {
   contactName: varchar("contactName", { length: 120 }).notNull(),
   contactEmail: varchar("contactEmail", { length: 320 }).notNull(),
   contactPhone: varchar("contactPhone", { length: 30 }).notNull(),
+  contactPhoneAlt: varchar("contactPhoneAlt", { length: 30 }),
+  requestConfirmationStatus: mysqlEnum("requestConfirmationStatus", ["pending", "sent", "failed"]).default("pending").notNull(),
+  requestConfirmationSentAt: timestamp("requestConfirmationSentAt"),
   // Anti-spam honeypot (should always be empty)
   honeypot: varchar("honeypot", { length: 100 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

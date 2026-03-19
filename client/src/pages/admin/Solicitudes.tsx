@@ -126,6 +126,7 @@ export default function AdminSolicitudes() {
                 { label: "Fecha", value: new Date(selected.createdAt).toLocaleDateString("es-ES") },
                 { label: "Contacto", value: selected.contactName },
                 { label: "Email", value: selected.contactEmail },
+                ...(selected.contactPhoneAlt ? [{ label: "Tel. alternativo", value: selected.contactPhoneAlt }] : []),
                 ...(selected.contactPhone ? [{ label: "Teléfono", value: selected.contactPhone }] : []),
               ].map(item => (
                 <div key={item.label} className="flex justify-between">
