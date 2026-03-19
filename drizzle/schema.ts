@@ -138,7 +138,7 @@ export const serviceRequests = mysqlTable("serviceRequests", {
   // Contact info (stored separately for privacy — only revealed after unlock)
   contactName: varchar("contactName", { length: 120 }).notNull(),
   contactEmail: varchar("contactEmail", { length: 320 }).notNull(),
-  contactPhone: varchar("contactPhone", { length: 30 }),
+  contactPhone: varchar("contactPhone", { length: 30 }).notNull(),
   // Anti-spam honeypot (should always be empty)
   honeypot: varchar("honeypot", { length: 100 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),

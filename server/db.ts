@@ -260,7 +260,7 @@ export async function createServiceRequest(data: {
   urgency?: "low" | "medium" | "high";
   contactName: string;
   contactEmail: string;
-  contactPhone?: string;
+  contactPhone: string;
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB not available");

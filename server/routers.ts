@@ -208,7 +208,7 @@ export const appRouter = router({
           urgency: z.enum(["low", "medium", "high"]).optional(),
           contactName: z.string().min(2).max(120),
           contactEmail: z.string().email(),
-          contactPhone: z.string().optional(),
+          contactPhone: z.string().min(6).max(30),
           honeypot: z.string().max(0, "Spam detectado").optional(), // must be empty
         })
       )
