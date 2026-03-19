@@ -2,12 +2,19 @@ import { trpc } from "@/lib/trpc";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatSpanishPhoneDisplay, isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
 import {
+  REQUEST_IMAGE_ALLOWED_MIME_TYPES,
+  REQUEST_IMAGE_MAX_BYTES,
+  REQUEST_IMAGE_MAX_COUNT,
+  REQUEST_IMAGE_MAX_TOTAL_BYTES,
+} from "@shared/request-images";
+import {
   ArrowLeft,
   ArrowRight,
   Calendar,
   CheckCircle2,
   ChevronRight,
   Clock,
+  ImagePlus,
   Loader2,
   Mail,
   MapPin,
@@ -15,86 +22,83 @@ import {
   Search,
   User,
   Wrench,
+  X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { useLocation, useSearch } from "wouter";
 import { z } from "zod";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../components/ui/input-group";
 import { Label } from "../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
 import { Textarea } from "../components/ui/textarea";
 
-// ---------------------------------------------------------------------------
-// Validation schema
-// ---------------------------------------------------------------------------
 const wizardSchema = z.object({
-  categoryId: z.number().min(1, "Selecciona una categoría"),
+  categoryId: z.number().min(1, "Selecciona una categoria"),
   subcategoryId: z.number().min(1, "Selecciona un servicio"),
-  title: z.string().min(5, "El título debe tener al menos 5 caracteres").max(200),
+  title: z.string().min(5, "El titulo debe tener al menos 5 caracteres").max(200),
   description: z.string().min(10, "Describe tu necesidad con al menos 10 caracteres"),
   cityId: z.number().min(1, "Selecciona una ciudad"),
   preferredDate: z.string().optional(),
   urgency: z.enum(["low", "medium", "high"]).optional(),
   contactName: z.string().min(2, "Introduce tu nombre completo"),
-  contactEmail: z.string().email("Introduce un email válido"),
-  contactPhone: z
-    .string()
-    .min(6, "Introduce un teléfono válido")
-    .max(30, "El teléfono es demasiado largo"),
+  contactEmail: z.string().email("Introduce un email valido"),
+  contactPhone: z.string().min(1).refine(v => isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
+  contactPhoneAlt: z.string().optional().refine(v => !v || isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
   honeypot: z.string().max(0).optional(),
 });
 
-const enhancedWizardSchema = wizardSchema.extend({
-  contactPhone: z
-    .string()
-    .min(1, "Introduce un teléfono")
-    .refine(value => isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)"),
-  contactPhoneAlt: z
-    .string()
-    .optional()
-    .refine(value => !value || isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)"),
-});
-
-type WizardData = z.infer<typeof enhancedWizardSchema>;
+type WizardData = z.infer<typeof wizardSchema>;
+type PendingImage = { file: File; previewUrl: string };
 
 const STEPS = [
   { id: 1, label: "Servicio" },
   { id: 2, label: "Detalles" },
-  { id: 3, label: "Ubicación" },
+  { id: 3, label: "Ubicacion" },
   { id: 4, label: "Contacto" },
-  { id: 5, label: "Revisión" },
+  { id: 5, label: "Revision" },
 ];
 
 const URGENCY_OPTIONS = [
-  { value: "low", label: "Sin prisa", desc: "En los próximos días", icon: <Clock className="h-4 w-4" /> },
+  { value: "low", label: "Sin prisa", desc: "En los proximos dias", icon: <Clock className="h-4 w-4" /> },
   { value: "medium", label: "Normal", desc: "Esta semana", icon: <Calendar className="h-4 w-4" /> },
-  { value: "high", label: "Urgente", desc: "Hoy o mañana", icon: <Zap className="h-4 w-4" /> },
-];
+  { value: "high", label: "Urgente", desc: "Hoy o manana", icon: <Zap className="h-4 w-4" /> },
+] as const;
+
+const formatBytes = (value: number) =>
+  value >= 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`;
+
+const fileToBase64 = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
+    reader.readAsDataURL(file);
+  });
 
 export default function SolicitarServicio() {
   const searchString = useSearch();
   const [, navigate] = useLocation();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [step, setStep] = useState(1);
   const [citySearch, setCitySearch] = useState("");
   const [selectedCityName, setSelectedCityName] = useState("");
   const [selectedCategoryName, setSelectedCategoryName] = useState("");
   const [selectedSubcategoryName, setSelectedSubcategoryName] = useState("");
+  const [selectedImages, setSelectedImages] = useState<PendingImage[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
 
-  // Parse query params for pre-selection
   const params = useMemo(() => new URLSearchParams(searchString), [searchString]);
-  const preCategory = params.get("categoria") ? parseInt(params.get("categoria")!) : undefined;
-  const preSubcategory = params.get("subcategoria") ? parseInt(params.get("subcategoria")!) : undefined;
+  const preCategory = params.get("categoria") ? parseInt(params.get("categoria")!, 10) : undefined;
+  const preSubcategory = params.get("subcategoria") ? parseInt(params.get("subcategoria")!, 10) : undefined;
 
   const form = useForm<WizardData>({
-    resolver: zodResolver(enhancedWizardSchema),
+    resolver: zodResolver(wizardSchema),
     defaultValues: {
       categoryId: preCategory,
       subcategoryId: preSubcategory,
@@ -104,12 +108,15 @@ export default function SolicitarServicio() {
     },
   });
 
-  const { watch, setValue, formState: { errors } } = form;
+  const {
+    watch,
+    setValue,
+    formState: { errors },
+  } = form;
   const watchedCategoryId = watch("categoryId");
   const watchedSubcategoryId = watch("subcategoryId");
   const watchedCityId = watch("cityId");
 
-  // Data queries
   const { data: categories } = trpc.categories.list.useQuery();
   const { data: subcategoryData } = trpc.categories.listSubcategories.useQuery(
     { categoryId: watchedCategoryId! },
@@ -119,166 +126,211 @@ export default function SolicitarServicio() {
     { query: citySearch },
     { enabled: citySearch.length >= 2 }
   );
-
+  const uploadImage = trpc.requests.uploadImage.useMutation();
   const createRequest = trpc.requests.create.useMutation({
-    onSuccess: (data) => {
-      navigate(`/solicitud/${data.id}`);
-    },
+    onSuccess: data => navigate(`/solicitud/${data.id}`),
   });
 
-  // Pre-select category/subcategory from URL params
   useEffect(() => {
-    if (preCategory && categories) {
-      const cat = categories.find(c => c.id === preCategory);
-      if (cat) setSelectedCategoryName(cat.name);
-    }
-  }, [preCategory, categories]);
+    if (!preCategory || !categories) return;
+    const category = categories.find(item => item.id === preCategory);
+    if (category) setSelectedCategoryName(category.name);
+  }, [categories, preCategory]);
 
   useEffect(() => {
-    if (preSubcategory && subcategoryData) {
-      const sub = subcategoryData.find(s => s.id === preSubcategory);
-      if (sub) { setSelectedSubcategoryName(sub.name); setStep(2); }
-    }
+    if (!preSubcategory || !subcategoryData) return;
+    const subcategory = subcategoryData.find(item => item.id === preSubcategory);
+    if (!subcategory) return;
+    setSelectedSubcategoryName(subcategory.name);
+    setStep(2);
   }, [preSubcategory, subcategoryData]);
 
-  const goNext = async () => {
-    let fieldsToValidate: (keyof WizardData)[] = [];
-    if (step === 1) fieldsToValidate = ["categoryId", "subcategoryId"];
-    if (step === 2) fieldsToValidate = ["title", "description"];
-    if (step === 3) fieldsToValidate = ["cityId"];
-    if (step === 4) fieldsToValidate = ["contactName", "contactEmail", "contactPhone", "contactPhoneAlt"];
+  const selectedImagesTotalBytes = selectedImages.reduce((sum, image) => sum + image.file.size, 0);
+  const progressPct = ((step - 1) / (STEPS.length - 1)) * 100;
 
-    const valid = await form.trigger(fieldsToValidate);
-    if (valid) setStep(s => Math.min(s + 1, 5));
+  const handleImageSelection = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    if (files.length === 0) return;
+
+    const nextImages = [...selectedImages];
+    let totalBytes = selectedImagesTotalBytes;
+    let nextError: string | null = null;
+
+    for (const file of files) {
+      if (!REQUEST_IMAGE_ALLOWED_MIME_TYPES.includes(file.type as (typeof REQUEST_IMAGE_ALLOWED_MIME_TYPES)[number])) {
+        nextError = "Solo se permiten imagenes JPG, PNG o WebP.";
+        continue;
+      }
+      if (file.size > REQUEST_IMAGE_MAX_BYTES) {
+        nextError = `Cada imagen debe pesar como maximo ${formatBytes(REQUEST_IMAGE_MAX_BYTES)}.`;
+        continue;
+      }
+      if (nextImages.length >= REQUEST_IMAGE_MAX_COUNT) {
+        nextError = `Puedes adjuntar hasta ${REQUEST_IMAGE_MAX_COUNT} imagenes.`;
+        break;
+      }
+      if (totalBytes + file.size > REQUEST_IMAGE_MAX_TOTAL_BYTES) {
+        nextError = `El total de imagenes no puede superar ${formatBytes(REQUEST_IMAGE_MAX_TOTAL_BYTES)}.`;
+        break;
+      }
+
+      nextImages.push({ file, previewUrl: URL.createObjectURL(file) });
+      totalBytes += file.size;
+    }
+
+    setSelectedImages(nextImages);
+    setImageError(nextError);
+    event.target.value = "";
   };
 
-  const goBack = () => setStep(s => Math.max(s - 1, 1));
+  const removeSelectedImage = (target: PendingImage) => {
+    URL.revokeObjectURL(target.previewUrl);
+    setSelectedImages(current => current.filter(image => image.previewUrl !== target.previewUrl));
+  };
 
-  const onSubmit = (data: WizardData) => {
-    createRequest.mutate({
+  const goNext = async () => {
+    const fields =
+      step === 1
+        ? ["categoryId", "subcategoryId"]
+        : step === 2
+          ? ["title", "description"]
+          : step === 3
+            ? ["cityId"]
+            : ["contactName", "contactEmail", "contactPhone", "contactPhoneAlt"];
+    const valid = await form.trigger(fields as (keyof WizardData)[]);
+    if (valid) setStep(current => Math.min(current + 1, 5));
+  };
+
+  const goBack = () => setStep(current => Math.max(current - 1, 1));
+
+  const onSubmit = async (data: WizardData) => {
+    const imageTokens: string[] = [];
+    for (const image of selectedImages) {
+      const uploaded = await uploadImage.mutateAsync({
+        originalName: image.file.name,
+        contentBase64: await fileToBase64(image.file),
+      });
+      imageTokens.push(uploaded.uploadToken);
+    }
+
+    await createRequest.mutateAsync({
       ...data,
       contactPhone: toSpanishE164(data.contactPhone),
       contactPhoneAlt: data.contactPhoneAlt ? toSpanishE164(data.contactPhoneAlt) : undefined,
+      imageTokens,
     });
   };
 
-  const progressPct = ((step - 1) / (STEPS.length - 1)) * 100;
+  const isSubmitting = createRequest.isPending || uploadImage.isPending;
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
       <Navbar />
 
-      {/* Progress header */}
-      <div className="sticky top-16 z-40 bg-background/95 backdrop-blur-sm border-b border-border/60">
+      <div className="sticky top-16 z-40 border-b border-border/60 bg-background/95 backdrop-blur-sm">
         <div className="container py-4">
-          <div className="flex items-center justify-between mb-3">
+          <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold">Solicitar servicio</h2>
             <span className="text-xs text-muted-foreground">Paso {step} de {STEPS.length}</span>
           </div>
-          {/* Progress bar */}
-          <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
-            <div
-              className="h-full bg-primary rounded-full transition-all duration-500 ease-out"
-              style={{ width: `${progressPct}%` }}
-            />
+          <div className="h-1.5 overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full bg-primary transition-all duration-500 ease-out" style={{ width: `${progressPct}%` }} />
           </div>
-          {/* Step labels */}
-          <div className="hidden sm:flex items-center justify-between mt-2">
-            {STEPS.map(s => (
-              <div key={s.id} className={`text-xs font-medium transition-colors ${s.id === step ? "text-primary" : s.id < step ? "text-muted-foreground" : "text-muted-foreground/40"}`}>
-                {s.id < step ? <CheckCircle2 className="h-3.5 w-3.5 inline mr-1 text-primary" /> : null}
-                {s.label}
+          <div className="mt-2 hidden items-center justify-between sm:flex">
+            {STEPS.map(item => (
+              <div
+                key={item.id}
+                className={`text-xs font-medium transition-colors ${
+                  item.id === step ? "text-primary" : item.id < step ? "text-muted-foreground" : "text-muted-foreground/40"
+                }`}
+              >
+                {item.id < step ? <CheckCircle2 className="mr-1 inline h-3.5 w-3.5 text-primary" /> : null}
+                {item.label}
               </div>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Wizard content */}
       <main className="flex-1 py-8 md:py-12">
         <div className="container max-w-2xl">
-          <form onSubmit={form.handleSubmit(onSubmit)}>
-
-            {/* Honeypot (hidden anti-spam) */}
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
             <input type="text" {...form.register("honeypot")} className="hidden" tabIndex={-1} autoComplete="off" />
 
-            {/* ----------------------------------------------------------------
-                Step 1: Category + Subcategory
-            ---------------------------------------------------------------- */}
             {step === 1 && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>¿Qué servicio necesitas?</h1>
-                  <p className="text-muted-foreground">Elige la categoría y el tipo de servicio</p>
+                  <h1 className="mb-1 text-2xl font-bold">Que servicio necesitas?</h1>
+                  <p className="text-muted-foreground">Elige la categoria y el tipo de servicio</p>
                 </div>
 
-                {/* Categories */}
                 <div>
-                  <Label className="text-sm font-semibold mb-3 block">Categoría</Label>
-                  {!categories ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-16 rounded-xl bg-secondary animate-pulse" />)}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {categories.map(cat => (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => {
-                            setValue("categoryId", cat.id);
-                            setValue("subcategoryId", undefined as any);
-                            setSelectedCategoryName(cat.name);
-                            setSelectedSubcategoryName("");
-                          }}
-                          className={`rounded-xl border p-4 text-left transition-all ${watchedCategoryId === cat.id ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "border-border hover:border-primary/40 hover:bg-secondary/60"}`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <Wrench className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm font-medium">{cat.name}</span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {errors.categoryId && <p className="text-xs text-destructive mt-2">{errors.categoryId.message}</p>}
+                  <Label className="mb-3 block text-sm font-semibold">Categoria <span className="text-destructive">*</span></Label>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {categories?.map(category => (
+                      <button
+                        key={category.id}
+                        type="button"
+                        onClick={() => {
+                          setValue("categoryId", category.id);
+                          setValue("subcategoryId", undefined as never);
+                          setSelectedCategoryName(category.name);
+                          setSelectedSubcategoryName("");
+                        }}
+                        className={`rounded-xl border p-4 text-left transition-all ${
+                          watchedCategoryId === category.id
+                            ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                            : "border-border hover:border-primary/40 hover:bg-secondary/60"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Wrench className="h-4 w-4 text-muted-foreground" />
+                          <span className="text-sm font-medium">{category.name}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                  {errors.categoryId && <p className="mt-2 text-xs text-destructive">{errors.categoryId.message}</p>}
                 </div>
 
-                {/* Subcategories */}
                 {watchedCategoryId && subcategoryData && (
                   <div>
-                    <Label className="text-sm font-semibold mb-3 block">Tipo de servicio</Label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {subcategoryData.map(sub => (
+                    <Label className="mb-3 block text-sm font-semibold">Tipo de servicio <span className="text-destructive">*</span></Label>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {subcategoryData.map(subcategory => (
                         <button
-                          key={sub.id}
+                          key={subcategory.id}
                           type="button"
-                          onClick={() => { setValue("subcategoryId", sub.id); setSelectedSubcategoryName(sub.name); }}
-                          className={`rounded-xl border p-4 text-left transition-all flex items-center justify-between ${watchedSubcategoryId === sub.id ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "border-border hover:border-primary/40 hover:bg-secondary/60"}`}
+                          onClick={() => {
+                            setValue("subcategoryId", subcategory.id);
+                            setSelectedSubcategoryName(subcategory.name);
+                          }}
+                          className={`flex items-center justify-between rounded-xl border p-4 text-left transition-all ${
+                            watchedSubcategoryId === subcategory.id
+                              ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                              : "border-border hover:border-primary/40 hover:bg-secondary/60"
+                          }`}
                         >
-                          <span className="text-sm font-medium">{sub.name}</span>
-                          {watchedSubcategoryId === sub.id && <CheckCircle2 className="h-4 w-4 text-primary" />}
+                          <span className="text-sm font-medium">{subcategory.name}</span>
+                          {watchedSubcategoryId === subcategory.id ? <CheckCircle2 className="h-4 w-4 text-primary" /> : null}
                         </button>
                       ))}
                     </div>
-                    {errors.subcategoryId && <p className="text-xs text-destructive mt-2">{errors.subcategoryId.message}</p>}
+                    {errors.subcategoryId && <p className="mt-2 text-xs text-destructive">{errors.subcategoryId.message}</p>}
                   </div>
                 )}
               </div>
             )}
 
-            {/* ----------------------------------------------------------------
-                Step 2: Title + Description
-            ---------------------------------------------------------------- */}
             {step === 2 && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Describe tu necesidad</h1>
-                  <p className="text-muted-foreground">Cuanto más detallado, mejores propuestas recibirás</p>
+                  <h1 className="mb-1 text-2xl font-bold">Describe tu necesidad</h1>
+                  <p className="text-muted-foreground">Cuanto mas detallado, mejores propuestas recibiras</p>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="title" className="font-semibold">Título de la solicitud <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="title" className="font-semibold">Titulo de la solicitud <span className="text-destructive">*</span></Label>
                   <Input
                     id="title"
                     placeholder="Ej: Necesito fontanero para cambiar grifo de cocina"
@@ -289,45 +341,90 @@ export default function SolicitarServicio() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="description" className="font-semibold">Descripción detallada <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="description" className="font-semibold">Descripcion detallada <span className="text-destructive">*</span></Label>
                   <Textarea
                     id="description"
-                    placeholder="Describe el trabajo que necesitas: qué hay que hacer, dimensiones, materiales, acceso, etc."
                     rows={5}
+                    placeholder="Describe el trabajo que necesitas: que hay que hacer, dimensiones, acceso, materiales o cualquier detalle util."
                     {...form.register("description")}
                     className={errors.description ? "border-destructive" : ""}
                   />
                   {errors.description && <p className="text-xs text-destructive">{errors.description.message}</p>}
-                  <p className="text-xs text-muted-foreground">Mínimo 10 caracteres</p>
+                  <p className="text-xs text-muted-foreground">Minimo 10 caracteres</p>
                 </div>
 
+                <div className="space-y-3 rounded-xl border border-border/60 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">Imagenes del trabajo</p>
+                      <p className="text-xs text-muted-foreground">
+                        Hasta {REQUEST_IMAGE_MAX_COUNT} imagenes, {formatBytes(REQUEST_IMAGE_MAX_BYTES)} por archivo y {formatBytes(REQUEST_IMAGE_MAX_TOTAL_BYTES)} en total.
+                      </p>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                      <ImagePlus className="mr-2 h-4 w-4" />
+                      Anadir
+                    </Button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept={REQUEST_IMAGE_ALLOWED_MIME_TYPES.join(",")}
+                      multiple
+                      className="hidden"
+                      onChange={handleImageSelection}
+                    />
+                  </div>
+
+                  {imageError && <p className="text-sm text-destructive">{imageError}</p>}
+
+                  {selectedImages.length > 0 ? (
+                    <div className="space-y-2 rounded-xl border border-border/60 bg-secondary/20 p-3">
+                      {selectedImages.map((image, index) => (
+                        <div key={image.previewUrl} className="flex items-center justify-between gap-3 text-sm">
+                          <button
+                            type="button"
+                            onClick={() => window.open(image.previewUrl, "_blank", "noopener,noreferrer")}
+                            className="font-medium text-primary underline-offset-2 hover:underline"
+                          >
+                            Imagen {index + 1}
+                          </button>
+                          <span className="flex-1 truncate text-muted-foreground">{image.file.name}</span>
+                          <span className="text-xs text-muted-foreground">{formatBytes(image.file.size)}</span>
+                          <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => removeSelectedImage(image)}>
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-border/80 p-4 text-center text-sm text-muted-foreground">
+                      Anade fotos para que los profesionales entiendan mejor el trabajo.
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            {/* ----------------------------------------------------------------
-                Step 3: City + Date + Urgency
-            ---------------------------------------------------------------- */}
             {step === 3 && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>¿Dónde y cuándo?</h1>
-                  <p className="text-muted-foreground">Indica la ubicación y disponibilidad</p>
+                  <h1 className="mb-1 text-2xl font-bold">Donde y cuando?</h1>
+                  <p className="text-muted-foreground">Indica la ubicacion y disponibilidad</p>
                 </div>
 
-                {/* City search */}
                 <div className="space-y-2">
                   <Label className="font-semibold">Ciudad <span className="text-destructive">*</span></Label>
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       placeholder="Buscar ciudad..."
                       value={citySearch}
-                      onChange={e => setCitySearch(e.target.value)}
+                      onChange={event => setCitySearch(event.target.value)}
                       className="pl-9"
                     />
                   </div>
-                  {citySearch.length >= 2 && cities && cities.length > 0 && (
-                    <div className="border border-border rounded-xl overflow-hidden shadow-soft">
+                  {citySearch.length >= 2 && cities && (
+                    <div className="overflow-hidden rounded-xl border border-border/60">
                       {cities.map(city => (
                         <button
                           key={city.id}
@@ -337,56 +434,44 @@ export default function SolicitarServicio() {
                             setSelectedCityName(`${city.name}, ${city.province ?? city.community}`);
                             setCitySearch("");
                           }}
-                          className="w-full text-left px-4 py-3 hover:bg-secondary flex items-center gap-2 border-b border-border/60 last:border-0 transition-colors"
+                          className="flex w-full items-center gap-2 border-b border-border/60 px-4 py-3 text-left last:border-0"
                         >
-                          <MapPin className="h-4 w-4 text-muted-foreground shrink-0" />
-                          <div>
-                            <span className="text-sm font-medium">{city.name}</span>
-                            <span className="text-xs text-muted-foreground ml-2">{city.province ?? city.community}</span>
-                          </div>
+                          <MapPin className="h-4 w-4 text-muted-foreground" />
+                          <span>{city.name}</span>
                         </button>
                       ))}
                     </div>
                   )}
-                  {watchedCityId && selectedCityName && (
-                    <div className="flex items-center gap-2 p-3 bg-primary/5 border border-primary/20 rounded-xl">
-                      <MapPin className="h-4 w-4 text-primary" />
-                      <span className="text-sm font-medium text-primary">{selectedCityName}</span>
-                      <button type="button" onClick={() => { setValue("cityId", undefined as any); setSelectedCityName(""); }} className="ml-auto text-xs text-muted-foreground hover:text-foreground">Cambiar</button>
-                    </div>
-                  )}
+                  {watchedCityId && selectedCityName ? <p className="text-sm text-primary">{selectedCityName}</p> : null}
                   {errors.cityId && <p className="text-xs text-destructive">{errors.cityId.message}</p>}
                 </div>
 
-                {/* Preferred date */}
                 <div className="space-y-2">
-                  <Label htmlFor="preferredDate" className="font-semibold">Fecha preferida (opcional)</Label>
-                  <Input
-                    id="preferredDate"
-                    type="date"
-                    {...form.register("preferredDate")}
-                    min={new Date().toISOString().split("T")[0]}
-                  />
+                  <Label htmlFor="preferredDate" className="font-semibold">Fecha preferida</Label>
+                  <Input id="preferredDate" type="date" {...form.register("preferredDate")} min={new Date().toISOString().split("T")[0]} />
                 </div>
 
-                {/* Urgency */}
                 <div className="space-y-3">
                   <Label className="font-semibold">Urgencia</Label>
                   <RadioGroup
                     value={watch("urgency") ?? "medium"}
-                    onValueChange={v => setValue("urgency", v as any)}
+                    onValueChange={value => setValue("urgency", value as WizardData["urgency"])}
                     className="grid grid-cols-3 gap-3"
                   >
-                    {URGENCY_OPTIONS.map(opt => (
-                      <div key={opt.value}>
-                        <RadioGroupItem value={opt.value} id={`urgency-${opt.value}`} className="sr-only" />
+                    {URGENCY_OPTIONS.map(option => (
+                      <div key={option.value}>
+                        <RadioGroupItem value={option.value} id={`urgency-${option.value}`} className="sr-only" />
                         <Label
-                          htmlFor={`urgency-${opt.value}`}
-                          className={`cursor-pointer flex flex-col items-center gap-2 p-4 rounded-xl border text-center transition-all ${watch("urgency") === opt.value ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "border-border hover:border-primary/40"}`}
+                          htmlFor={`urgency-${option.value}`}
+                          className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border p-4 text-center transition-all ${
+                            watch("urgency") === option.value
+                              ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                              : "border-border hover:border-primary/40"
+                          }`}
                         >
-                          <div className={`${watch("urgency") === opt.value ? "text-primary" : "text-muted-foreground"}`}>{opt.icon}</div>
-                          <span className="text-xs font-semibold">{opt.label}</span>
-                          <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
+                          <div className={watch("urgency") === option.value ? "text-primary" : "text-muted-foreground"}>{option.icon}</div>
+                          <span className="text-xs font-semibold">{option.label}</span>
+                          <span className="text-[10px] text-muted-foreground">{option.desc}</span>
                         </Label>
                       </div>
                     ))}
@@ -395,24 +480,22 @@ export default function SolicitarServicio() {
               </div>
             )}
 
-            {/* ----------------------------------------------------------------
-                Step 4: Contact info
-            ---------------------------------------------------------------- */}
             {step === 4 && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Tus datos de contacto</h1>
+                  <h1 className="mb-1 text-2xl font-bold">Tus datos de contacto</h1>
+                  <p className="text-muted-foreground">Solo los profesionales que desbloqueen tu solicitud veran esta informacion.</p>
                 </div>
 
-                <div className="p-4 bg-primary/5 border border-primary/20 rounded-xl text-sm text-primary">
-                  🔒 Tus datos están protegidos. Solo se comparten con profesionales verificados.
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-primary">
+                  Tus datos estan protegidos. Solo se comparten con profesionales verificados.
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="contactName" className="font-semibold">Nombre completo <span className="text-destructive">*</span></Label>
                   <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input id="contactName" placeholder="Tu nombre" className={`pl-9 ${errors.contactName ? "border-destructive" : ""}`} {...form.register("contactName")} />
+                    <User className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input id="contactName" {...form.register("contactName")} className={`pl-9 ${errors.contactName ? "border-destructive" : ""}`} />
                   </div>
                   {errors.contactName && <p className="text-xs text-destructive">{errors.contactName.message}</p>}
                 </div>
@@ -420,14 +503,14 @@ export default function SolicitarServicio() {
                 <div className="space-y-2">
                   <Label htmlFor="contactEmail" className="font-semibold">Email <span className="text-destructive">*</span></Label>
                   <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input id="contactEmail" type="email" placeholder="tu@email.com" className={`pl-9 ${errors.contactEmail ? "border-destructive" : ""}`} {...form.register("contactEmail")} />
+                    <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input id="contactEmail" type="email" {...form.register("contactEmail")} className={`pl-9 ${errors.contactEmail ? "border-destructive" : ""}`} />
                   </div>
                   {errors.contactEmail && <p className="text-xs text-destructive">{errors.contactEmail.message}</p>}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="contactPhone" className="font-semibold">Teléfono <span className="text-destructive">*</span></Label>
+                  <Label htmlFor="contactPhone" className="font-semibold">Telefono principal <span className="text-destructive">*</span></Label>
                   <InputGroup className={errors.contactPhone ? "border-destructive" : ""}>
                     <InputGroupAddon>
                       <Phone className="h-4 w-4 text-muted-foreground" />
@@ -443,9 +526,11 @@ export default function SolicitarServicio() {
                     />
                   </InputGroup>
                   {errors.contactPhone && <p className="text-xs text-destructive">{errors.contactPhone.message}</p>}
+                  <p className="text-xs text-muted-foreground">Solo aceptamos telefonos de Espana. El prefijo +34 es fijo.</p>
                 </div>
+
                 <div className="space-y-2">
-                  <Label htmlFor="contactPhoneAlt" className="font-semibold">Teléfono alternativo</Label>
+                  <Label htmlFor="contactPhoneAlt" className="font-semibold">Telefono alternativo</Label>
                   <InputGroup className={errors.contactPhoneAlt ? "border-destructive" : ""}>
                     <InputGroupAddon>
                       <Phone className="h-4 w-4 text-muted-foreground" />
@@ -461,78 +546,79 @@ export default function SolicitarServicio() {
                     />
                   </InputGroup>
                   {errors.contactPhoneAlt && <p className="text-xs text-destructive">{errors.contactPhoneAlt.message}</p>}
-                  <p className="text-xs text-muted-foreground">Opcional. Puedes dejar un segundo numero de contacto.</p>
                 </div>
               </div>
             )}
 
-            {/* ----------------------------------------------------------------
-                Step 5: Review
-            ---------------------------------------------------------------- */}
             {step === 5 && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Revisa tu solicitud</h1>
-                  <p className="text-muted-foreground">Confirma los datos antes de enviar</p>
+                  <h1 className="mb-1 text-2xl font-bold">Revisa tu solicitud</h1>
+                  <p className="text-muted-foreground">Confirma los datos antes de enviar.</p>
                 </div>
 
-                <div className="space-y-4">
-                  {[
-                    { label: "Servicio", value: `${selectedCategoryName} › ${selectedSubcategoryName}` },
-                    { label: "Título", value: watch("title") },
-                    { label: "Descripción", value: watch("description") },
-                    { label: "Ciudad", value: selectedCityName },
-                    { label: "Urgencia", value: URGENCY_OPTIONS.find(o => o.value === watch("urgency"))?.label ?? "Normal" },
-                    { label: "Nombre", value: watch("contactName") },
-                    { label: "Email", value: watch("contactEmail") },
-                    ...(watch("contactPhoneAlt")
-                      ? [{ label: "Tel. alternativo", value: formatSpanishPhoneDisplay(watch("contactPhoneAlt") ?? "") }]
-                      : []),
-                    { label: "Tel?fono", value: formatSpanishPhoneDisplay(watch("contactPhone")) },
-                  ].map(item => (
-                    <div key={item.label} className="flex gap-3 p-4 rounded-xl bg-secondary/50 border border-border/60">
-                      <span className="text-xs font-semibold text-muted-foreground w-24 shrink-0 pt-0.5">{item.label}</span>
-                      <span className="text-sm">{item.value}</span>
-                    </div>
-                  ))}
+                <div className="space-y-3 rounded-xl border border-border/60 p-4 text-sm">
+                  <p><strong>Servicio:</strong> {selectedCategoryName} &gt; {selectedSubcategoryName}</p>
+                  <p><strong>Titulo:</strong> {watch("title")}</p>
+                  <p><strong>Descripcion:</strong> {watch("description")}</p>
+                  <p><strong>Ciudad:</strong> {selectedCityName}</p>
+                  <p><strong>Urgencia:</strong> {URGENCY_OPTIONS.find(option => option.value === watch("urgency"))?.label ?? "Normal"}</p>
+                  <p><strong>Nombre:</strong> {watch("contactName")}</p>
+                  <p><strong>Email:</strong> {watch("contactEmail")}</p>
+                  <p><strong>Telefono:</strong> {formatSpanishPhoneDisplay(toSpanishE164(watch("contactPhone")))}</p>
+                  {watch("contactPhoneAlt") ? (
+                    <p><strong>Telefono alt.:</strong> {formatSpanishPhoneDisplay(toSpanishE164(watch("contactPhoneAlt") ?? ""))}</p>
+                  ) : null}
+                  {selectedImages.length > 0 ? <p><strong>Imagenes:</strong> {selectedImages.length} adjuntas</p> : null}
                 </div>
 
-                {createRequest.error && (
-                  <div className="p-4 bg-destructive/10 border border-destructive/20 rounded-xl text-sm text-destructive">
-                    {createRequest.error.message}
+                {selectedImages.length > 0 ? (
+                  <div className="space-y-2 rounded-xl border border-border/60 bg-secondary/20 p-3 text-sm">
+                    {selectedImages.map((image, index) => (
+                      <div key={image.previewUrl} className="flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => window.open(image.previewUrl, "_blank", "noopener,noreferrer")}
+                          className="font-medium text-primary underline-offset-2 hover:underline"
+                        >
+                          Imagen {index + 1}
+                        </button>
+                        <span className="truncate text-muted-foreground">{image.file.name}</span>
+                      </div>
+                    ))}
                   </div>
-                )}
+                ) : null}
+
+                {(createRequest.error || uploadImage.error || imageError) ? (
+                  <div className="rounded-xl border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
+                    {createRequest.error?.message ?? uploadImage.error?.message ?? imageError}
+                  </div>
+                ) : null}
               </div>
             )}
 
-            {/* Navigation buttons */}
-            <div className="flex items-center justify-between mt-8 pt-6 border-t border-border/60">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={goBack}
-                disabled={step === 1}
-                className="text-muted-foreground"
-              >
+            <div className="flex items-center justify-between border-t border-border/60 pt-6">
+              <Button type="button" variant="ghost" onClick={goBack} disabled={step === 1}>
                 <ArrowLeft className="mr-2 h-4 w-4" />
-                Atrás
+                Atras
               </Button>
-
               {step < 5 ? (
-                <Button type="button" onClick={goNext} className="shadow-brand">
+                <Button type="button" onClick={goNext}>
                   Siguiente
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </Button>
               ) : (
-                <Button
-                  type="submit"
-                  disabled={createRequest.isPending}
-                  className="shadow-brand"
-                >
-                  {createRequest.isPending ? (
-                    <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Enviando...</>
+                <Button type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Subiendo y enviando...
+                    </>
                   ) : (
-                    <>Enviar solicitud <ChevronRight className="ml-2 h-4 w-4" /></>
+                    <>
+                      Enviar solicitud
+                      <ChevronRight className="ml-2 h-4 w-4" />
+                    </>
                   )}
                 </Button>
               )}

@@ -43,6 +43,13 @@
       "when": 1773945600000,
       "tag": "0005_request_second_phone_es_validation",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1773949200000,
+      "tag": "0006_request_images",
+      "breakpoints": true
     }
   ]
 }
