@@ -261,6 +261,7 @@ export async function createServiceRequest(data: {
   contactName: string;
   contactEmail: string;
   contactPhone: string;
+  contactPhoneAlt?: string;
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB not available");
@@ -275,6 +276,22 @@ export async function getServiceRequestById(id: number) {
   if (!db) return undefined;
   const result = await db.select().from(serviceRequests).where(eq(serviceRequests.id, id)).limit(1);
   return result[0];
+}
+
+export async function updateRequestConfirmationStatus(
+  requestId: number,
+  status: "pending" | "sent" | "failed"
+) {
+  const db = await getDb();
+  if (!db) return;
+
+  await db
+    .update(serviceRequests)
+    .set({
+      requestConfirmationStatus: status,
+      requestConfirmationSentAt: status === "sent" ? new Date() : null,
+    })
+    .where(eq(serviceRequests.id, requestId));
 }
 
 export async function getServiceRequestsByCustomer(customerId: number) {

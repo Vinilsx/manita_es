@@ -1,5 +1,6 @@
 import { trpc } from "@/lib/trpc";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { formatSpanishPhoneDisplay, isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,6 +27,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../components/ui/input-group";
 import { Label } from "../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
 import { Textarea } from "../components/ui/textarea";
@@ -50,7 +52,18 @@ const wizardSchema = z.object({
   honeypot: z.string().max(0).optional(),
 });
 
-type WizardData = z.infer<typeof wizardSchema>;
+const enhancedWizardSchema = wizardSchema.extend({
+  contactPhone: z
+    .string()
+    .min(1, "Introduce un teléfono")
+    .refine(value => isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)"),
+  contactPhoneAlt: z
+    .string()
+    .optional()
+    .refine(value => !value || isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)"),
+});
+
+type WizardData = z.infer<typeof enhancedWizardSchema>;
 
 const STEPS = [
   { id: 1, label: "Servicio" },
@@ -81,11 +94,12 @@ export default function SolicitarServicio() {
   const preSubcategory = params.get("subcategoria") ? parseInt(params.get("subcategoria")!) : undefined;
 
   const form = useForm<WizardData>({
-    resolver: zodResolver(wizardSchema),
+    resolver: zodResolver(enhancedWizardSchema),
     defaultValues: {
       categoryId: preCategory,
       subcategoryId: preSubcategory,
       urgency: "medium",
+      contactPhoneAlt: "",
       honeypot: "",
     },
   });
@@ -132,7 +146,7 @@ export default function SolicitarServicio() {
     if (step === 1) fieldsToValidate = ["categoryId", "subcategoryId"];
     if (step === 2) fieldsToValidate = ["title", "description"];
     if (step === 3) fieldsToValidate = ["cityId"];
-    if (step === 4) fieldsToValidate = ["contactName", "contactEmail", "contactPhone"];
+    if (step === 4) fieldsToValidate = ["contactName", "contactEmail", "contactPhone", "contactPhoneAlt"];
 
     const valid = await form.trigger(fieldsToValidate);
     if (valid) setStep(s => Math.min(s + 1, 5));
@@ -141,7 +155,11 @@ export default function SolicitarServicio() {
   const goBack = () => setStep(s => Math.max(s - 1, 1));
 
   const onSubmit = (data: WizardData) => {
-    createRequest.mutate(data);
+    createRequest.mutate({
+      ...data,
+      contactPhone: toSpanishE164(data.contactPhone),
+      contactPhoneAlt: data.contactPhoneAlt ? toSpanishE164(data.contactPhoneAlt) : undefined,
+    });
   };
 
   const progressPct = ((step - 1) / (STEPS.length - 1)) * 100;
@@ -282,6 +300,7 @@ export default function SolicitarServicio() {
                   {errors.description && <p className="text-xs text-destructive">{errors.description.message}</p>}
                   <p className="text-xs text-muted-foreground">Mínimo 10 caracteres</p>
                 </div>
+
               </div>
             )}
 
@@ -383,7 +402,6 @@ export default function SolicitarServicio() {
               <div className="space-y-6">
                 <div>
                   <h1 className="text-2xl font-bold mb-1" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Tus datos de contacto</h1>
-                  <p className="text-muted-foreground">Solo los profesionales que desbloqueen tu solicitud verán esta información</p>
                 </div>
 
                 <div className="p-4 bg-primary/5 border border-primary/20 rounded-xl text-sm text-primary">
@@ -410,11 +428,40 @@ export default function SolicitarServicio() {
 
                 <div className="space-y-2">
                   <Label htmlFor="contactPhone" className="font-semibold">Teléfono <span className="text-destructive">*</span></Label>
-                  <div className="relative">
-                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input id="contactPhone" type="tel" placeholder="+34 600 000 000" className={`pl-9 ${errors.contactPhone ? "border-destructive" : ""}`} {...form.register("contactPhone")} />
-                  </div>
+                  <InputGroup className={errors.contactPhone ? "border-destructive" : ""}>
+                    <InputGroupAddon>
+                      <Phone className="h-4 w-4 text-muted-foreground" />
+                      <InputGroupText>+34</InputGroupText>
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      id="contactPhone"
+                      type="tel"
+                      inputMode="numeric"
+                      placeholder="600 000 000"
+                      maxLength={13}
+                      {...form.register("contactPhone")}
+                    />
+                  </InputGroup>
                   {errors.contactPhone && <p className="text-xs text-destructive">{errors.contactPhone.message}</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="contactPhoneAlt" className="font-semibold">Teléfono alternativo</Label>
+                  <InputGroup className={errors.contactPhoneAlt ? "border-destructive" : ""}>
+                    <InputGroupAddon>
+                      <Phone className="h-4 w-4 text-muted-foreground" />
+                      <InputGroupText>+34</InputGroupText>
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      id="contactPhoneAlt"
+                      type="tel"
+                      inputMode="numeric"
+                      placeholder="611 111 111"
+                      maxLength={13}
+                      {...form.register("contactPhoneAlt")}
+                    />
+                  </InputGroup>
+                  {errors.contactPhoneAlt && <p className="text-xs text-destructive">{errors.contactPhoneAlt.message}</p>}
+                  <p className="text-xs text-muted-foreground">Opcional. Puedes dejar un segundo numero de contacto.</p>
                 </div>
               </div>
             )}
@@ -438,7 +485,10 @@ export default function SolicitarServicio() {
                     { label: "Urgencia", value: URGENCY_OPTIONS.find(o => o.value === watch("urgency"))?.label ?? "Normal" },
                     { label: "Nombre", value: watch("contactName") },
                     { label: "Email", value: watch("contactEmail") },
-                    { label: "Teléfono", value: watch("contactPhone") },
+                    ...(watch("contactPhoneAlt")
+                      ? [{ label: "Tel. alternativo", value: formatSpanishPhoneDisplay(watch("contactPhoneAlt") ?? "") }]
+                      : []),
+                    { label: "Tel?fono", value: formatSpanishPhoneDisplay(watch("contactPhone")) },
                   ].map(item => (
                     <div key={item.label} className="flex gap-3 p-4 rounded-xl bg-secondary/50 border border-border/60">
                       <span className="text-xs font-semibold text-muted-foreground w-24 shrink-0 pt-0.5">{item.label}</span>

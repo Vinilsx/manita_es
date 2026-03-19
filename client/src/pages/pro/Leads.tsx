@@ -152,6 +152,7 @@ export default function ProLeads() {
                           <p className="text-sm font-medium">{details.contactName}</p>
                           <p className="text-sm text-green-700">{details.contactEmail}</p>
                           {details.contactPhone && <p className="text-sm text-green-700">{details.contactPhone}</p>}
+                          {details.contactPhoneAlt && <p className="text-sm text-green-700">{details.contactPhoneAlt}</p>}
                           <p className="text-xs text-muted-foreground mt-2 pt-2 border-t border-green-200">{details.description}</p>
                         </div>
                       )}

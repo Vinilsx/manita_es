@@ -29,6 +29,20 @@
       "when": 1773852000000,
       "tag": "0003_t2_contact_phone_required",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1773944100000,
+      "tag": "0004_request_confirmation_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1773945600000,
+      "tag": "0005_request_second_phone_es_validation",
+      "breakpoints": true
     }
   ]
 }

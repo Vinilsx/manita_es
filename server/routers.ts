@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
+import { isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -47,8 +48,10 @@ import {
   unlockLead,
   updateCategory,
   updateProviderProfile,
+  updateRequestConfirmationStatus,
   updateUserRole,
 } from "./db";
+import { sendRequestConfirmationEmail } from "./email";
 
 // ---------------------------------------------------------------------------
 // Middleware: provider guard
@@ -71,6 +74,17 @@ const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
 // Token cost constant
 // ---------------------------------------------------------------------------
 const UNLOCK_COST = 3;
+const spanishPhoneSchema = z
+  .string()
+  .min(1, "Introduce un teléfono")
+  .refine(value => isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)");
+
+const optionalSpanishPhoneSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform(value => (value && value.length > 0 ? value : undefined))
+  .refine(value => value === undefined || isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)");
 
 // ---------------------------------------------------------------------------
 // App Router
@@ -208,7 +222,8 @@ export const appRouter = router({
           urgency: z.enum(["low", "medium", "high"]).optional(),
           contactName: z.string().min(2).max(120),
           contactEmail: z.string().email(),
-          contactPhone: z.string().min(6).max(30),
+          contactPhone: spanishPhoneSchema,
+          contactPhoneAlt: optionalSpanishPhoneSchema,
           honeypot: z.string().max(0, "Spam detectado").optional(), // must be empty
         })
       )
@@ -229,10 +244,29 @@ export const appRouter = router({
           urgency: input.urgency,
           contactName: input.contactName,
           contactEmail: input.contactEmail,
-          contactPhone: input.contactPhone,
+          contactPhone: toSpanishE164(input.contactPhone),
+          contactPhoneAlt: input.contactPhoneAlt ? toSpanishE164(input.contactPhoneAlt) : undefined,
         });
 
         if (!request) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+
+        try {
+          await sendRequestConfirmationEmail({
+            requestId: request.id,
+            contactName: request.contactName,
+            contactEmail: request.contactEmail,
+            title: request.title,
+            description: request.description,
+            urgency: request.urgency,
+            preferredDate: request.preferredDate,
+            contactPhone: request.contactPhone,
+            contactPhoneAlt: request.contactPhoneAlt,
+          });
+          await updateRequestConfirmationStatus(request.id, "sent");
+        } catch (error) {
+          console.error("[Email] Failed to send request confirmation:", error);
+          await updateRequestConfirmationStatus(request.id, "failed");
+        }
 
         // Notify matching providers
         await notifyMatchingProviders(request.id, input.subcategoryId, input.cityId);
