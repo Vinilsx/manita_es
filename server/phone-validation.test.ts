@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 import * as db from "./db";
+import { resetRequestRateLimiters } from "./request-rate-limit";
 
 function makePublicCtx(): TrpcContext {
   return {
@@ -14,6 +15,10 @@ function makePublicCtx(): TrpcContext {
 }
 
 describe("requests phone validation", () => {
+  beforeEach(() => {
+    resetRequestRateLimiters();
+  });
+
   it("rejects phone numbers outside Spain", async () => {
     const caller = appRouter.createCaller(makePublicCtx());
 
