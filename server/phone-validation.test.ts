@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
+import * as db from "./db";
 
 function makePublicCtx(): TrpcContext {
   return {
@@ -31,5 +32,44 @@ describe("requests phone validation", () => {
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
+  });
+
+  it("requires origin and destination data for moving requests", async () => {
+    const categorySpy = vi.spyOn(db, "getCategoryById").mockResolvedValue({
+      id: 5,
+      slug: "mudanzas",
+      name: "Mudanzas",
+      icon: null,
+      description: null,
+      createdAt: new Date(),
+    } as Awaited<ReturnType<typeof db.getCategoryById>>);
+    const citySpy = vi.spyOn(db, "getCityById").mockResolvedValue({
+      id: 1,
+      name: "Madrid",
+      province: "Madrid",
+      community: "Comunidad de Madrid",
+      countryCode: "ES",
+    } as Awaited<ReturnType<typeof db.getCityById>>);
+
+    const caller = appRouter.createCaller(makePublicCtx());
+
+    await expect(
+      caller.requests.create({
+        title: "Necesito una mudanza",
+        description: "Necesito trasladar muebles y cajas entre ciudades.",
+        categoryId: 5,
+        subcategoryId: 1,
+        cityId: 1,
+        urgency: "medium",
+        contactName: "Juan",
+        contactEmail: "juan@example.com",
+        contactPhone: "+34600111222",
+      })
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+
+    categorySpy.mockRestore();
+    citySpy.mockRestore();
   });
 });

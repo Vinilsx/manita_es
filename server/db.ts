@@ -110,6 +110,13 @@ export async function getCategoryBySlug(slug: string) {
   return result[0];
 }
 
+export async function getCategoryById(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(categories).where(eq(categories.id, id)).limit(1);
+  return result[0];
+}
+
 export async function getSubcategoriesByCategoryId(categoryId: number) {
   const db = await getDb();
   if (!db) return [];
@@ -255,6 +262,10 @@ export async function createServiceRequest(data: {
   categoryId: number;
   subcategoryId: number;
   cityId: number;
+  fromCity?: string;
+  fromPostalCode?: string;
+  toCity?: string;
+  toPostalCode?: string;
   title: string;
   description: string;
   preferredDate?: Date;
@@ -398,6 +409,10 @@ export async function getMatchingLeads(providerId: number, page = 0, pageSize = 
     cityName: cities.name,
     cityProvince: cities.province,
     cityCommunity: cities.community,
+    fromCity: serviceRequests.fromCity,
+    fromPostalCode: serviceRequests.fromPostalCode,
+    toCity: serviceRequests.toCity,
+    toPostalCode: serviceRequests.toPostalCode,
     title: serviceRequests.title,
     description: serviceRequests.description,
     urgency: serviceRequests.urgency,

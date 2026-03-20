@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
+import { isValidSpanishPostalCode, MOVING_CATEGORY_SLUG } from "@shared/request-routing";
 import {
   REQUEST_IMAGE_MAX_BYTES,
   REQUEST_IMAGE_MAX_COUNT,
@@ -27,6 +28,7 @@ import {
   getAllProviders,
   getAllSubcategories,
   getAllUsers,
+  getCategoryById,
   getCategoryBySlug,
   getCityById,
   getMatchingLeads,
@@ -84,6 +86,18 @@ const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
 // Token cost constant
 // ---------------------------------------------------------------------------
 const UNLOCK_COST = 3;
+const optionalRouteCitySchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform(value => (value && value.length > 0 ? value : undefined));
+
+const optionalPostalCodeSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform(value => (value && value.length > 0 ? value : undefined));
+
 const spanishPhoneSchema = z
   .string()
   .min(1, "Introduce un teléfono")
@@ -226,6 +240,10 @@ export const appRouter = router({
           categoryId: z.number(),
           subcategoryId: z.number(),
           cityId: z.number(),
+          fromCity: optionalRouteCitySchema,
+          fromPostalCode: optionalPostalCodeSchema,
+          toCity: optionalRouteCitySchema,
+          toPostalCode: optionalPostalCodeSchema,
           title: z.string().min(5).max(200),
           description: z.string().min(10),
           preferredDate: z.string().optional(),
@@ -244,6 +262,34 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "Solicitud rechazada." });
         }
 
+        const category = await getCategoryById(input.categoryId);
+        if (!category) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Categoria no valida." });
+        }
+
+        const originCity = await getCityById(input.cityId);
+        if (!originCity) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Ciudad no valida." });
+        }
+
+        const isMovingRequest = category.slug === MOVING_CATEGORY_SLUG;
+        const normalizedFromCity = input.fromCity?.trim() || originCity.name;
+        const normalizedFromPostalCode = input.fromPostalCode?.trim();
+        const normalizedToCity = input.toCity?.trim();
+        const normalizedToPostalCode = input.toPostalCode?.trim();
+
+        if (isMovingRequest) {
+          if (!normalizedFromPostalCode || !isValidSpanishPostalCode(normalizedFromPostalCode)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "El codigo postal de origen no es valido." });
+          }
+          if (!normalizedToCity) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "La ciudad de destino es obligatoria." });
+          }
+          if (!normalizedToPostalCode || !isValidSpanishPostalCode(normalizedToPostalCode)) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "El codigo postal de destino no es valido." });
+          }
+        }
+
         const imageTokens = input.imageTokens ?? [];
         const pendingImages = await getPendingRequestImages(imageTokens);
         if (pendingImages.length !== imageTokens.length) {
@@ -260,6 +306,10 @@ export const appRouter = router({
           categoryId: input.categoryId,
           subcategoryId: input.subcategoryId,
           cityId: input.cityId,
+          fromCity: normalizedFromCity,
+          fromPostalCode: normalizedFromPostalCode,
+          toCity: normalizedToCity,
+          toPostalCode: normalizedToPostalCode,
           title: input.title,
           description: input.description,
           preferredDate: input.preferredDate ? new Date(input.preferredDate) : undefined,
@@ -329,6 +379,10 @@ export const appRouter = router({
           categoryId: req.categoryId,
           subcategoryId: req.subcategoryId,
           cityId: req.cityId,
+          fromCity: req.fromCity,
+          fromPostalCode: req.fromPostalCode,
+          toCity: req.toCity,
+          toPostalCode: req.toPostalCode,
           title: req.title,
           description: req.description,
           urgency: req.urgency,

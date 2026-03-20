@@ -71,6 +71,18 @@ export default function SolicitudSuccess() {
                     <span className="text-muted-foreground">Publicada</span>
                     <span className="font-medium">{new Date(request.createdAt).toLocaleDateString("es-ES")}</span>
                   </div>
+                  {request.fromCity && request.fromPostalCode && request.toCity && request.toPostalCode ? (
+                    <>
+                      <div className="flex justify-between gap-4 text-sm">
+                        <span className="text-muted-foreground">Origen</span>
+                        <span className="max-w-[60%] text-right font-medium">{request.fromCity} ({request.fromPostalCode})</span>
+                      </div>
+                      <div className="flex justify-between gap-4 text-sm">
+                        <span className="text-muted-foreground">Destino</span>
+                        <span className="max-w-[60%] text-right font-medium">{request.toCity} ({request.toPostalCode})</span>
+                      </div>
+                    </>
+                  ) : null}
                 </div>
               </CardContent>
             </Card>
