@@ -64,6 +64,7 @@ import {
 } from "./db";
 import { sendRequestConfirmationEmail } from "./email";
 import { moveRequestImageToAttached, storeRequestImageUpload } from "./request-images";
+import { assertCreateRequestRateLimit, assertUploadImageRateLimit } from "./request-rate-limit";
 
 // ---------------------------------------------------------------------------
 // Middleware: provider guard
@@ -262,6 +263,8 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "Solicitud rechazada." });
         }
 
+        assertCreateRequestRateLimit(ctx.req);
+
         const category = await getCategoryById(input.categoryId);
         if (!category) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Categoria no valida." });
@@ -399,7 +402,9 @@ export const appRouter = router({
           contentBase64: z.string().min(20),
         })
       )
-      .mutation(async ({ input }) => {
+      .mutation(async ({ ctx, input }) => {
+        assertUploadImageRateLimit(ctx.req);
+
         const stored = await storeRequestImageUpload({
           base64Content: input.contentBase64,
           originalName: input.originalName,

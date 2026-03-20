@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { REQUEST_IMAGE_MAX_BYTES } from "@shared/request-images";
 import { decodeAndValidateRequestImage, detectImageMimeType } from "./request-images";
 
 const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7ZQ1cAAAAASUVORK5CYII=";
@@ -19,5 +20,11 @@ describe("request image helpers", () => {
 
   it("rejects non-image payloads", () => {
     expect(() => decodeAndValidateRequestImage(fakeTextBase64)).toThrow("Unsupported image type");
+  });
+
+  it("rejects payloads above the max image size", () => {
+    const oversizedBase64 = Buffer.alloc(REQUEST_IMAGE_MAX_BYTES + 1, 1).toString("base64");
+
+    expect(() => decodeAndValidateRequestImage(oversizedBase64)).toThrow("Image exceeds maximum size");
   });
 });
