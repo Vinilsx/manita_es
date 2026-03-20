@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import {
   InsertUser,
   categories,
@@ -24,7 +25,8 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+      _db = drizzle(pool);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
@@ -60,7 +62,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     if (!values.lastSignedIn) values.lastSignedIn = new Date();
     if (Object.keys(updateSet).length === 0) updateSet.lastSignedIn = new Date();
 
-    await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
+    await db.insert(users).values(values).onConflictDoUpdate({ target: users.openId, set: updateSet });
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -277,10 +279,9 @@ export async function createServiceRequest(data: {
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB not available");
-  const result = await db.insert(serviceRequests).values(data);
-  // @ts-ignore - insertId exists on mysql result
-  const insertId = result[0]?.insertId;
-  return getServiceRequestById(insertId);
+  const result = await db.insert(serviceRequests).values(data).returning({ id: serviceRequests.id });
+  const insertId = result[0]?.id;
+  return getServiceRequestById(insertId!);
 }
 
 export async function getServiceRequestById(id: number) {
@@ -448,7 +449,7 @@ export async function unlockLead(providerId: number, requestId: number, tokensSp
 
   // Deduct tokens
   await db.update(providerProfiles)
-    .set({ tokenBalance: sql`tokenBalance - ${tokensSpent}` })
+    .set({ tokenBalance: sql`${providerProfiles.tokenBalance} - ${tokensSpent}` })
     .where(eq(providerProfiles.id, providerId));
 
   // Record transaction
@@ -495,7 +496,7 @@ export async function adminAddTokens(providerId: number, amount: number, reason:
   const db = await getDb();
   if (!db) throw new Error("DB not available");
   await db.update(providerProfiles)
-    .set({ tokenBalance: sql`tokenBalance + ${amount}` })
+    .set({ tokenBalance: sql`${providerProfiles.tokenBalance} + ${amount}` })
     .where(eq(providerProfiles.id, providerId));
   await db.insert(tokenTransactions).values({ providerId, delta: amount, reason });
 }

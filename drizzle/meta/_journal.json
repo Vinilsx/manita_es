@@ -1,61 +1,12 @@
 {
   "version": "7",
-  "dialect": "mysql",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "5",
-      "when": 1771860449845,
-      "tag": "0000_bored_doomsday",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "5",
-      "when": 1771860600400,
-      "tag": "0001_mean_sunspot",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "5",
-      "when": 1773773545415,
-      "tag": "0002_empty_true_believers",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "5",
-      "when": 1773852000000,
-      "tag": "0003_t2_contact_phone_required",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "5",
-      "when": 1773944100000,
-      "tag": "0004_request_confirmation_email",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "5",
-      "when": 1773945600000,
-      "tag": "0005_request_second_phone_es_validation",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "5",
-      "when": 1773949200000,
-      "tag": "0006_request_images",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "5",
-      "when": 1774033200000,
-      "tag": "0007_request_route_context",
+      "version": "7",
+      "when": 1774016836197,
+      "tag": "0000_tiny_valeria_richards",
       "breakpoints": true
     }
   ]
