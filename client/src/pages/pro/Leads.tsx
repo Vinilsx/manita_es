@@ -31,6 +31,10 @@ type LeadItem = {
   cityName?: string | null;
   cityProvince?: string | null;
   cityCommunity?: string | null;
+  fromCity?: string | null;
+  fromPostalCode?: string | null;
+  toCity?: string | null;
+  toPostalCode?: string | null;
   urgency: "low" | "medium" | "high" | null;
   status: string;
   createdAt: Date;
@@ -166,6 +170,20 @@ export default function ProLeads() {
 
                       <div className="mt-3 rounded-lg border border-border/60 bg-secondary/20 p-3">
                         <p className="text-sm text-foreground">{lead.description}</p>
+                        {lead.fromCity && lead.fromPostalCode && lead.toCity && lead.toPostalCode ? (
+                          <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                            <div className="rounded-lg border border-border/60 bg-background p-3">
+                              <p className="text-xs font-semibold text-muted-foreground">Origen</p>
+                              <p>{lead.fromCity}</p>
+                              <p className="text-xs text-muted-foreground">CP {lead.fromPostalCode}</p>
+                            </div>
+                            <div className="rounded-lg border border-border/60 bg-background p-3">
+                              <p className="text-xs font-semibold text-muted-foreground">Destino</p>
+                              <p>{lead.toCity}</p>
+                              <p className="text-xs text-muted-foreground">CP {lead.toPostalCode}</p>
+                            </div>
+                          </div>
+                        ) : null}
                         {lead.images?.length ? (
                           <div className="pt-2 text-sm">
                             <p className="mb-1 text-xs font-semibold text-muted-foreground">Imagenes:</p>

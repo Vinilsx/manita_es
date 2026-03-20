@@ -1,6 +1,7 @@
 import { trpc } from "@/lib/trpc";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatSpanishPhoneDisplay, isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
+import { isValidSpanishPostalCode, MOVING_CATEGORY_SLUG } from "@shared/request-routing";
 import {
   REQUEST_IMAGE_ALLOWED_MIME_TYPES,
   REQUEST_IMAGE_MAX_BYTES,
@@ -44,6 +45,10 @@ const wizardSchema = z.object({
   title: z.string().min(5, "El titulo debe tener al menos 5 caracteres").max(200),
   description: z.string().min(10, "Describe tu necesidad con al menos 10 caracteres"),
   cityId: z.number().min(1, "Selecciona una ciudad"),
+  fromCity: z.string().optional(),
+  fromPostalCode: z.string().optional().refine(value => !value || isValidSpanishPostalCode(value), "Introduce un codigo postal espanol valido"),
+  toCity: z.string().optional(),
+  toPostalCode: z.string().optional().refine(value => !value || isValidSpanishPostalCode(value), "Introduce un codigo postal espanol valido"),
   preferredDate: z.string().optional(),
   urgency: z.enum(["low", "medium", "high"]).optional(),
   contactName: z.string().min(2, "Introduce tu nombre completo"),
@@ -88,6 +93,8 @@ export default function SolicitarServicio() {
   const [step, setStep] = useState(1);
   const [citySearch, setCitySearch] = useState("");
   const [selectedCityName, setSelectedCityName] = useState("");
+  const [destinationCitySearch, setDestinationCitySearch] = useState("");
+  const [selectedDestinationCityName, setSelectedDestinationCityName] = useState("");
   const [selectedCategoryName, setSelectedCategoryName] = useState("");
   const [selectedSubcategoryName, setSelectedSubcategoryName] = useState("");
   const [selectedImages, setSelectedImages] = useState<PendingImage[]>([]);
@@ -102,6 +109,10 @@ export default function SolicitarServicio() {
     defaultValues: {
       categoryId: preCategory,
       subcategoryId: preSubcategory,
+      fromCity: "",
+      fromPostalCode: "",
+      toCity: "",
+      toPostalCode: "",
       urgency: "medium",
       contactPhoneAlt: "",
       honeypot: "",
@@ -110,12 +121,15 @@ export default function SolicitarServicio() {
 
   const {
     watch,
+    clearErrors,
+    setError,
     setValue,
     formState: { errors },
   } = form;
   const watchedCategoryId = watch("categoryId");
   const watchedSubcategoryId = watch("subcategoryId");
   const watchedCityId = watch("cityId");
+  const watchedToCity = watch("toCity");
 
   const { data: categories } = trpc.categories.list.useQuery();
   const { data: subcategoryData } = trpc.categories.listSubcategories.useQuery(
@@ -125,6 +139,10 @@ export default function SolicitarServicio() {
   const { data: cities } = trpc.cities.search.useQuery(
     { query: citySearch },
     { enabled: citySearch.length >= 2 }
+  );
+  const { data: destinationCities } = trpc.cities.search.useQuery(
+    { query: destinationCitySearch },
+    { enabled: destinationCitySearch.length >= 2 }
   );
   const uploadImage = trpc.requests.uploadImage.useMutation();
   const createRequest = trpc.requests.create.useMutation({
@@ -144,6 +162,19 @@ export default function SolicitarServicio() {
     setSelectedSubcategoryName(subcategory.name);
     setStep(2);
   }, [preSubcategory, subcategoryData]);
+
+  const selectedCategory = categories?.find(item => item.id === watchedCategoryId);
+  const isMovingRequest = selectedCategory?.slug === MOVING_CATEGORY_SLUG;
+
+  useEffect(() => {
+    if (isMovingRequest) return;
+    setValue("fromCity", "");
+    setValue("fromPostalCode", "");
+    setValue("toCity", "");
+    setValue("toPostalCode", "");
+    setSelectedDestinationCityName("");
+    setDestinationCitySearch("");
+  }, [isMovingRequest, setValue]);
 
   const selectedImagesTotalBytes = selectedImages.reduce((sum, image) => sum + image.file.size, 0);
   const progressPct = ((step - 1) / (STEPS.length - 1)) * 100;
@@ -189,13 +220,37 @@ export default function SolicitarServicio() {
   };
 
   const goNext = async () => {
+    if (step === 3 && isMovingRequest) {
+      clearErrors(["fromPostalCode", "toCity", "toPostalCode"]);
+      let hasMovingErrors = false;
+
+      if (!watch("fromPostalCode") || !isValidSpanishPostalCode(watch("fromPostalCode") ?? "")) {
+        setError("fromPostalCode", { type: "manual", message: "Introduce un codigo postal espanol valido" });
+        hasMovingErrors = true;
+      }
+
+      if (!watch("toCity")) {
+        setError("toCity", { type: "manual", message: "Selecciona una ciudad de destino" });
+        hasMovingErrors = true;
+      }
+
+      if (!watch("toPostalCode") || !isValidSpanishPostalCode(watch("toPostalCode") ?? "")) {
+        setError("toPostalCode", { type: "manual", message: "Introduce un codigo postal espanol valido" });
+        hasMovingErrors = true;
+      }
+
+      if (hasMovingErrors) return;
+    }
+
     const fields =
       step === 1
         ? ["categoryId", "subcategoryId"]
         : step === 2
           ? ["title", "description"]
           : step === 3
-            ? ["cityId"]
+            ? (isMovingRequest
+                ? ["cityId", "fromCity", "fromPostalCode", "toCity", "toPostalCode"]
+                : ["cityId"])
             : ["contactName", "contactEmail", "contactPhone", "contactPhoneAlt"];
     const valid = await form.trigger(fields as (keyof WizardData)[]);
     if (valid) setStep(current => Math.min(current + 1, 5));
@@ -412,39 +467,158 @@ export default function SolicitarServicio() {
                   <p className="text-muted-foreground">Indica la ubicacion y disponibilidad</p>
                 </div>
 
-                <div className="space-y-2">
-                  <Label className="font-semibold">Ciudad <span className="text-destructive">*</span></Label>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder="Buscar ciudad..."
-                      value={citySearch}
-                      onChange={event => setCitySearch(event.target.value)}
-                      className="pl-9"
-                    />
-                  </div>
-                  {citySearch.length >= 2 && cities && (
-                    <div className="overflow-hidden rounded-xl border border-border/60">
-                      {cities.map(city => (
-                        <button
-                          key={city.id}
-                          type="button"
-                          onClick={() => {
-                            setValue("cityId", city.id);
-                            setSelectedCityName(`${city.name}, ${city.province ?? city.community}`);
-                            setCitySearch("");
-                          }}
-                          className="flex w-full items-center gap-2 border-b border-border/60 px-4 py-3 text-left last:border-0"
-                        >
-                          <MapPin className="h-4 w-4 text-muted-foreground" />
-                          <span>{city.name}</span>
-                        </button>
-                      ))}
+                {!isMovingRequest ? (
+                  <div className="space-y-2">
+                    <Label className="font-semibold">Ciudad <span className="text-destructive">*</span></Label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        placeholder="Buscar ciudad..."
+                        value={citySearch}
+                        onChange={event => setCitySearch(event.target.value)}
+                        className="pl-9"
+                      />
                     </div>
-                  )}
-                  {watchedCityId && selectedCityName ? <p className="text-sm text-primary">{selectedCityName}</p> : null}
-                  {errors.cityId && <p className="text-xs text-destructive">{errors.cityId.message}</p>}
-                </div>
+                    {citySearch.length >= 2 && cities && (
+                      <div className="overflow-hidden rounded-xl border border-border/60">
+                        {cities.map(city => (
+                          <button
+                            key={city.id}
+                            type="button"
+                            onClick={() => {
+                              setValue("cityId", city.id);
+                              setSelectedCityName(`${city.name}, ${city.province ?? city.community}`);
+                              setCitySearch("");
+                            }}
+                            className="flex w-full items-center gap-2 border-b border-border/60 px-4 py-3 text-left last:border-0"
+                          >
+                            <MapPin className="h-4 w-4 text-muted-foreground" />
+                            <span>{city.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {watchedCityId && selectedCityName ? <p className="text-sm text-primary">{selectedCityName}</p> : null}
+                    {errors.cityId ? <p className="text-xs text-destructive">{errors.cityId.message}</p> : null}
+                  </div>
+                ) : (
+                  <div className="space-y-4 rounded-xl border border-border/60 p-4">
+                    <div>
+                      <h2 className="font-semibold">Origen y destino</h2>
+                      <p className="text-sm text-muted-foreground">
+                        Solo pedimos ciudad y codigo postal para que el profesional pueda evaluar el servicio.
+                      </p>
+                    </div>
+
+                    <div className="space-y-4 rounded-xl border border-border/60 bg-secondary/20 p-4">
+                      <div>
+                        <h3 className="text-sm font-semibold">Origen</h3>
+                        <p className="text-xs text-muted-foreground">Selecciona la ciudad de origen e informa su codigo postal.</p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="font-semibold">Ciudad de origen <span className="text-destructive">*</span></Label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                          <Input
+                            placeholder="Buscar ciudad de origen..."
+                            value={citySearch}
+                            onChange={event => setCitySearch(event.target.value)}
+                            className="pl-9"
+                          />
+                        </div>
+                        {citySearch.length >= 2 && cities ? (
+                          <div className="overflow-hidden rounded-xl border border-border/60">
+                            {cities.map(city => (
+                              <button
+                                key={city.id}
+                                type="button"
+                                onClick={() => {
+                                  setValue("cityId", city.id);
+                                  setValue("fromCity", city.name);
+                                  setSelectedCityName(`${city.name}, ${city.province ?? city.community}`);
+                                  setCitySearch("");
+                                }}
+                                className="flex w-full items-center gap-2 border-b border-border/60 px-4 py-3 text-left last:border-0"
+                              >
+                                <MapPin className="h-4 w-4 text-muted-foreground" />
+                                <span>{city.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                        {watchedCityId && selectedCityName ? <p className="text-sm text-primary">{selectedCityName}</p> : null}
+                        {errors.cityId ? <p className="text-xs text-destructive">{errors.cityId.message}</p> : null}
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="fromPostalCode" className="font-semibold">Codigo postal de origen <span className="text-destructive">*</span></Label>
+                        <Input
+                          id="fromPostalCode"
+                          inputMode="numeric"
+                          maxLength={5}
+                          placeholder="28001"
+                          {...form.register("fromPostalCode")}
+                        />
+                        {errors.fromPostalCode ? <p className="text-xs text-destructive">{errors.fromPostalCode.message}</p> : null}
+                      </div>
+                    </div>
+
+                    <div className="space-y-4 rounded-xl border border-border/60 bg-secondary/20 p-4">
+                      <div>
+                        <h3 className="text-sm font-semibold">Destino</h3>
+                        <p className="text-xs text-muted-foreground">Selecciona la ciudad de destino e informa su codigo postal.</p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="font-semibold">Ciudad de destino <span className="text-destructive">*</span></Label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                          <Input
+                            placeholder="Buscar ciudad de destino..."
+                            value={destinationCitySearch}
+                            onChange={event => setDestinationCitySearch(event.target.value)}
+                            className="pl-9"
+                          />
+                        </div>
+                        {destinationCitySearch.length >= 2 && destinationCities ? (
+                          <div className="overflow-hidden rounded-xl border border-border/60">
+                            {destinationCities.map(city => (
+                              <button
+                                key={city.id}
+                                type="button"
+                                onClick={() => {
+                                  setValue("toCity", city.name);
+                                  setSelectedDestinationCityName(`${city.name}, ${city.province ?? city.community}`);
+                                  setDestinationCitySearch("");
+                                }}
+                                className="flex w-full items-center gap-2 border-b border-border/60 px-4 py-3 text-left last:border-0"
+                              >
+                                <MapPin className="h-4 w-4 text-muted-foreground" />
+                                <span>{city.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                        {selectedDestinationCityName ? <p className="text-sm text-primary">{selectedDestinationCityName}</p> : null}
+                        {!selectedDestinationCityName && watchedToCity ? <p className="text-sm text-primary">{watchedToCity}</p> : null}
+                        {errors.toCity ? <p className="text-xs text-destructive">{errors.toCity.message}</p> : null}
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="toPostalCode" className="font-semibold">Codigo postal de destino <span className="text-destructive">*</span></Label>
+                        <Input
+                          id="toPostalCode"
+                          inputMode="numeric"
+                          maxLength={5}
+                          placeholder="08001"
+                          {...form.register("toPostalCode")}
+                        />
+                        {errors.toPostalCode ? <p className="text-xs text-destructive">{errors.toPostalCode.message}</p> : null}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="preferredDate" className="font-semibold">Fecha preferida</Label>
@@ -562,6 +736,8 @@ export default function SolicitarServicio() {
                   <p><strong>Titulo:</strong> {watch("title")}</p>
                   <p><strong>Descripcion:</strong> {watch("description")}</p>
                   <p><strong>Ciudad:</strong> {selectedCityName}</p>
+                  {isMovingRequest ? <p><strong>Origen:</strong> {selectedCityName} ({watch("fromPostalCode")})</p> : null}
+                  {isMovingRequest ? <p><strong>Destino:</strong> {watch("toCity")} ({watch("toPostalCode")})</p> : null}
                   <p><strong>Urgencia:</strong> {URGENCY_OPTIONS.find(option => option.value === watch("urgency"))?.label ?? "Normal"}</p>
                   <p><strong>Nombre:</strong> {watch("contactName")}</p>
                   <p><strong>Email:</strong> {watch("contactEmail")}</p>
