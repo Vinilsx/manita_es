@@ -19,32 +19,14 @@ La aplicación estará disponible en **http://localhost:3000**
 
 Cuando ejecutas `docker-compose up`:
 
-1. **PostgreSQL 16** se inicia y crea la base de datos `manita_db`
-2. **La aplicación espera** a que PostgreSQL esté listo (health check)
+1. **MySQL 8.0** se inicia y crea la base de datos `manita_db`
+2. **La aplicación espera** a que MySQL esté listo (health check)
 3. **Se instalan las dependencias** (`pnpm install`)
 4. **Se ejecutan las migraciones** (`drizzle-kit migrate`)
 5. **Se insertan los datos iniciales** (12 categorías, 50+ subcategorías, 40 ciudades españolas)
 6. **El servidor de desarrollo se inicia** con hot-reload en el puerto 3000
 
 Todo es automático — solo necesitas `docker-compose up`.
-
-## Solo la Base de Datos en Docker
-
-Si prefieres correr la aplicación localmente con `pnpm dev` y solo PostgreSQL en Docker:
-
-```bash
-# Iniciar solo PostgreSQL
-docker-compose up postgres
-
-# En otra terminal, crear un .env local con:
-DATABASE_URL=postgresql://manita_user:manita_password_123@localhost:5432/manita_db
-JWT_SECRET=dev-secret-key-change-in-production
-EMAIL_PROVIDER=log
-NODE_ENV=development
-
-# Iniciar la aplicación
-pnpm dev
-```
 
 ## Configuración
 
@@ -54,9 +36,11 @@ El archivo `.env.docker` contiene todas las variables necesarias. Los valores po
 
 | Variable | Valor por defecto | Descripción |
 |----------|-------------------|-------------|
-| `DATABASE_URL` | `postgresql://manita_user:...@postgres:5432/manita_db` | Cadena de conexión PostgreSQL |
+| `DATABASE_URL` | `mysql://manita_user:...@mysql:3306/manita_db` | Cadena de conexión MySQL |
 | `JWT_SECRET` | `dev-secret-key-change-in-production` | Secreto para firmar JWT |
+| `VITE_APP_ID` | `dev-app-id` | Identificador de la aplicación |
 | `VITE_APP_TITLE` | `Manita` | Título de la aplicación |
+| `VITE_APP_LOGO` | `/logo.png` | Ruta del logo |
 | `NODE_ENV` | `development` | Modo del entorno |
 | `PORT` | `3000` | Puerto del servidor |
 
@@ -66,8 +50,8 @@ Para **producción**, cambia `JWT_SECRET` por una cadena aleatoria segura.
 
 | Propiedad | Valor |
 |-----------|-------|
-| Host | `postgres` (dentro de Docker) o `localhost` (desde fuera) |
-| Puerto | `5432` |
+| Host | `mysql` (dentro de Docker) o `localhost` (desde fuera) |
+| Puerto | `3306` |
 | Usuario | `manita_user` |
 | Contraseña | `manita_password_123` |
 | Base de datos | `manita_db` |
@@ -93,26 +77,39 @@ docker-compose down -v
 # Ver logs
 docker-compose logs -f app
 
-# Acceder a PostgreSQL CLI
-docker exec -it manita-postgres psql -U manita_user -d manita_db
+# Acceder a MySQL CLI
+docker exec -it manita-mysql mysql -u manita_user -pmanita_password_123 manita_db
 
 # Ejecutar build de producción
 docker-compose -f docker-compose.prod.yml up --build
 ```
 
-## Migraciones de Base de Datos
+## Estructura del Proyecto
 
-Las migraciones se aplican automáticamente al iniciar. Para ejecutarlas manualmente:
-
-```bash
-DATABASE_URL=postgresql://manita_user:manita_password_123@localhost:5432/manita_db \
-  pnpm drizzle-kit migrate
 ```
-
-Para generar una nueva migración después de cambios en el schema:
-
-```bash
-DATABASE_URL=postgresql://... pnpm drizzle-kit generate
+manita/
+├── client/               # Frontend React (Vite + Tailwind CSS)
+│   ├── src/
+│   │   ├── pages/        # Componentes de página
+│   │   ├── components/   # Componentes UI reutilizables
+│   │   └── App.tsx       # Rutas
+│   └── index.html
+├── server/               # Backend Express + tRPC
+│   ├── _core/            # Infraestructura del servidor
+│   │   ├── index.ts      # Punto de entrada del servidor
+│   │   ├── localAuth.ts  # Autenticación JWT local
+│   │   └── context.ts    # Contexto tRPC con auth
+│   ├── db.ts             # Helpers de consultas a BD
+│   ├── routers.ts        # Procedimientos API tRPC
+│   └── seed-docker.mjs   # Script de datos iniciales
+├── drizzle/              # Esquema y migraciones de BD
+│   └── schema.ts         # Definiciones de tablas
+├── Dockerfile            # Build multi-stage para producción
+├── Dockerfile.dev        # Desarrollo con hot-reload
+├── docker-compose.yml    # Orquestación de desarrollo
+├── docker-compose.prod.yml # Orquestación de producción
+├── .env.docker           # Variables de entorno
+└── DOCKER_README.md      # Este archivo
 ```
 
 ## Autenticación
@@ -126,7 +123,7 @@ La aplicación usa **autenticación JWT local** (email + contraseña):
 
 ### Hacer un Usuario Admin
 
-Conéctate a PostgreSQL y ejecuta:
+Conéctate a MySQL y ejecuta:
 
 ```sql
 UPDATE users SET role = 'admin' WHERE email = 'tu@email.com';
@@ -135,8 +132,8 @@ UPDATE users SET role = 'admin' WHERE email = 'tu@email.com';
 O vía Docker:
 
 ```bash
-docker exec -it manita-postgres psql -U manita_user -d manita_db \
-  -c "UPDATE users SET role = 'admin' WHERE email = 'tu@email.com';"
+docker exec -it manita-mysql mysql -u manita_user -pmanita_password_123 manita_db \
+  -e "UPDATE users SET role = 'admin' WHERE email = 'tu@email.com';"
 ```
 
 ## Funcionalidades
@@ -154,7 +151,7 @@ docker exec -it manita-postgres psql -U manita_user -d manita_db \
 
 - **Frontend:** React 19, TypeScript, Tailwind CSS 4, Vite
 - **Backend:** Node.js, Express, tRPC
-- **Base de datos:** PostgreSQL 16, Drizzle ORM
+- **Base de datos:** MySQL 8.0, Drizzle ORM
 - **Auth:** JWT (email/contraseña local)
 - **Contenedor:** Docker, docker-compose
 
@@ -166,8 +163,8 @@ Si las categorías no aparecen en la landing page, el script de seed puede no ha
 
 ```bash
 # Verificar si existen datos de seed
-docker exec -it manita-postgres psql -U manita_user -d manita_db \
-  -c "SELECT COUNT(*) FROM categories;"
+docker exec -it manita-mysql mysql -u manita_user -pmanita_password_123 manita_db \
+  -e "SELECT COUNT(*) FROM categories;"
 
 # Re-ejecutar seed manualmente
 docker exec -it manita-app node server/seed-docker.mjs
@@ -195,7 +192,7 @@ Esto elimina todos los datos y reconstruye desde cero.
 
 - Usa **Docker Desktop** para Windows
 - Asegúrate de que WSL 2 esté habilitado para mejor rendimiento
-- Os finais de linha devem ser LF (não CRLF) — configure o Git:
+- Los finales de línea deben ser LF (no CRLF) — configura Git:
   ```bash
   git config core.autocrlf input
   ```

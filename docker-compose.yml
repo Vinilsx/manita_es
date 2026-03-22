@@ -1,17 +1,18 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: manita-postgres
+  mysql:
+    image: mysql:8.0
+    container_name: manita-mysql
     environment:
-      POSTGRES_DB: manita_db
-      POSTGRES_USER: manita_user
-      POSTGRES_PASSWORD: manita_password_123
+      MYSQL_ROOT_PASSWORD: root_password_123
+      MYSQL_DATABASE: manita_db
+      MYSQL_USER: manita_user
+      MYSQL_PASSWORD: manita_password_123
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U manita_user -d manita_db"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       timeout: 5s
       retries: 10
       interval: 5s
@@ -32,13 +33,13 @@ services:
       - /app/node_modules
       - /app/dist
     depends_on:
-      postgres:
+      mysql:
         condition: service_healthy
     networks:
       - manita-network
 
 volumes:
-  postgres_data:
+  mysql_data:
 
 networks:
   manita-network:

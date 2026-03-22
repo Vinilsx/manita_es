@@ -1,12 +1,11 @@
 /**
  * Docker Seed Script — run with: node server/seed-docker.mjs
  * Populates categories, subcategories and Spanish cities.
- * Uses pg directly (no tsx needed).
+ * Uses mysql2/promise directly (no tsx needed).
  */
-import pg from 'pg';
-const { Client } = pg;
+import mysql from 'mysql2/promise';
 
-const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://manita_user:manita_password_123@postgres:5432/manita_db';
+const DATABASE_URL = process.env.DATABASE_URL || 'mysql://manita_user:manita_password_123@mysql:3306/manita_db';
 
 // ---- Categories ----
 const CATEGORIES = [
@@ -93,15 +92,21 @@ function slugify(text) {
 }
 
 async function waitForDb(maxRetries = 30, delayMs = 2000) {
+  const url = new URL(DATABASE_URL);
   for (let i = 0; i < maxRetries; i++) {
-    const client = new Client({ connectionString: DATABASE_URL });
     try {
-      await client.connect();
-      await client.query('SELECT 1');
+      const conn = await mysql.createConnection({
+        host: url.hostname,
+        port: parseInt(url.port || '3306'),
+        user: url.username,
+        password: decodeURIComponent(url.password),
+        database: url.pathname.slice(1),
+        connectTimeout: 5000,
+      });
+      await conn.ping();
       console.log('[Seed] Database connection established');
-      return client;
+      return conn;
     } catch (err) {
-      await client.end().catch(() => {});
       console.log(`[Seed] Waiting for database... (attempt ${i + 1}/${maxRetries})`);
       await new Promise(r => setTimeout(r, delayMs));
     }
@@ -112,28 +117,29 @@ async function waitForDb(maxRetries = 30, delayMs = 2000) {
 async function seed() {
   console.log('[Seed] Starting database seed...');
 
-  const client = await waitForDb();
+  const connection = await waitForDb();
 
   try {
     // Check if categories already exist
-    const { rows: existingCats } = await client.query('SELECT COUNT(*) as cnt FROM categories');
-    if (parseInt(existingCats[0].cnt) > 0) {
+    const [existingCats] = await connection.query('SELECT COUNT(*) as cnt FROM categories');
+    if (existingCats[0].cnt > 0) {
       console.log(`[Seed] Categories already exist (${existingCats[0].cnt} found), skipping seed`);
+      await connection.end();
       return;
     }
 
     // Insert categories
     console.log('[Seed] Inserting categories...');
     for (const cat of CATEGORIES) {
-      await client.query(
-        'INSERT INTO categories (name, slug, icon, description) VALUES ($1, $2, $3, $4) ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name',
+      await connection.query(
+        'INSERT INTO categories (name, slug, icon, description) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
         [cat.name, cat.slug, cat.icon, cat.description]
       );
       console.log(`  ✅ Category: ${cat.name}`);
     }
 
     // Get inserted categories for subcategory mapping
-    const { rows: allCats } = await client.query('SELECT id, slug FROM categories');
+    const [allCats] = await connection.query('SELECT id, slug FROM categories');
     const catMap = {};
     for (const c of allCats) {
       catMap[c.slug] = c.id;
@@ -149,8 +155,8 @@ async function seed() {
       }
       for (const subName of subs) {
         const subSlug = slugify(subName);
-        await client.query(
-          'INSERT INTO subcategories ("categoryId", name, slug) VALUES ($1, $2, $3) ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name',
+        await connection.query(
+          'INSERT INTO subcategories (categoryId, name, slug) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
           [categoryId, subName, subSlug]
         );
       }
@@ -160,8 +166,8 @@ async function seed() {
     // Insert cities
     console.log('[Seed] Inserting cities...');
     for (const city of CITIES) {
-      await client.query(
-        'INSERT INTO cities (name, province, community, "countryCode") VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+      await connection.query(
+        'INSERT INTO cities (name, province, community, countryCode) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
         [city.name, city.province, city.community, 'ES']
       );
     }
@@ -172,7 +178,7 @@ async function seed() {
     console.error('[Seed] Error:', error);
     process.exit(1);
   } finally {
-    await client.end();
+    await connection.end();
   }
 }
 
