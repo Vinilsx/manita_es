@@ -1,5 +1,6 @@
-import { and, desc, eq, inArray, like, or, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import {
   InsertUser,
   categories,
@@ -19,15 +20,32 @@ import {
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
+let _pool: Pool | null = null;
+const SEARCH_FROM = "ÁÀÂÄÃáàâäãÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÖÕóòôöõÚÙÛÜúùûüÑñÇç";
+const SEARCH_TO = "AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuNnCc";
+
+function normalizeSearchTerm(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function normalizedSqlText(column: typeof cities.name | typeof cities.province | typeof cities.community) {
+  return sql`translate(lower(coalesce(${column}, '')), ${SEARCH_FROM}, ${SEARCH_TO})`;
+}
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      _pool = new Pool({ connectionString: process.env.DATABASE_URL });
+      _db = drizzle(_pool);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
+      _pool = null;
     }
   }
   return _db;
@@ -60,7 +78,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     if (!values.lastSignedIn) values.lastSignedIn = new Date();
     if (Object.keys(updateSet).length === 0) updateSet.lastSignedIn = new Date();
 
-    await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
+    await db.insert(users).values(values).onConflictDoUpdate({ target: users.openId, set: updateSet });
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -165,10 +183,28 @@ export async function deleteSubcategory(id: number) {
 export async function searchCities(query: string, limit = 20) {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(cities)
-    .where(like(cities.name, `%${query}%`))
-    .limit(limit)
-    .orderBy(cities.name);
+  const normalizedQuery = normalizeSearchTerm(query);
+  if (normalizedQuery.length === 0) return [];
+
+  const containsPattern = `%${normalizedQuery}%`;
+  const startsPattern = `${normalizedQuery}%`;
+  const normalizedName = normalizedSqlText(cities.name);
+  const normalizedProvince = normalizedSqlText(cities.province);
+  const normalizedCommunity = normalizedSqlText(cities.community);
+
+  return db
+    .select()
+    .from(cities)
+    .where(sql`
+      ${normalizedName} LIKE ${containsPattern}
+      OR ${normalizedProvince} LIKE ${containsPattern}
+      OR ${normalizedCommunity} LIKE ${containsPattern}
+    `)
+    .orderBy(
+      sql`CASE WHEN ${normalizedName} LIKE ${startsPattern} THEN 0 ELSE 1 END`,
+      cities.name
+    )
+    .limit(limit);
 }
 
 export async function getAllCities() {
@@ -277,10 +313,8 @@ export async function createServiceRequest(data: {
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB not available");
-  const result = await db.insert(serviceRequests).values(data);
-  // @ts-ignore - insertId exists on mysql result
-  const insertId = result[0]?.insertId;
-  return getServiceRequestById(insertId);
+  const [inserted] = await db.insert(serviceRequests).values(data).returning({ id: serviceRequests.id });
+  return inserted ? getServiceRequestById(inserted.id) : undefined;
 }
 
 export async function getServiceRequestById(id: number) {
