@@ -5,6 +5,7 @@ export const ENV = {
   emailProvider: process.env.EMAIL_PROVIDER ?? "log",
   emailFrom: process.env.EMAIL_FROM ?? "Manita <no-reply@manita.local>",
   emailReplyTo: process.env.EMAIL_REPLY_TO ?? "",
+  logLevel: process.env.LOG_LEVEL ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   isProduction: process.env.NODE_ENV === "production",
   ownerOpenId: process.env.OWNER_OPEN_ID ?? "",

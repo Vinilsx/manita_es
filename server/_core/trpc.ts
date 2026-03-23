@@ -5,6 +5,15 @@ import type { TrpcContext } from "./context";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
+  errorFormatter({ shape }) {
+    return {
+      ...shape,
+      message:
+        shape.data.code === "INTERNAL_SERVER_ERROR"
+          ? "Ha ocurrido un error interno. Intentalo de nuevo."
+          : shape.message,
+    };
+  },
 });
 
 export const router = t.router;

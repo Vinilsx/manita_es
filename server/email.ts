@@ -1,4 +1,5 @@
 import { ENV } from "./_core/env";
+import { logger } from "./_core/logger";
 
 export type EmailMessage = {
   to: string;
@@ -81,12 +82,12 @@ class LogEmailProvider implements EmailProvider {
   constructor(private readonly config: Extract<ResolvedEmailConfig, { provider: "log" }>) {}
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
-    console.log("[Email:log]", {
+    logger.debug("email_log_provider", "Email captured by log provider", {
       from: this.config.from,
       to: message.to,
       subject: message.subject,
       replyTo: message.replyTo ?? this.config.replyTo,
-      text: message.text,
+      previewText: message.text,
     });
     return {};
   }
