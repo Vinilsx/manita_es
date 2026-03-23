@@ -1,3 +1,4 @@
+import "dotenv/config";
 /**
  * Docker Seed Script — run with: node server/seed-docker.mjs
  * Populates categories, subcategories and Spanish cities.

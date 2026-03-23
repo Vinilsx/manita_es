@@ -107,6 +107,8 @@ Rule:
 ## Docker State
 
 - Compose uses `public.ecr.aws/docker/library/postgres:16`
+- `docker-compose.yml` starts only PostgreSQL by default
+- the app container is available behind the `full-stack` profile
 - Files:
   - `docker-compose.yml`
   - `docker-compose.prod.yml`
@@ -114,8 +116,9 @@ Rule:
 Common commands:
 
 ```bash
-docker compose down -v --remove-orphans
-docker compose up --build
+npm run dev:db
+npm run dev:setup
+npm run dev
 ```
 
 ## Files To Read First

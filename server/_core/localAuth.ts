@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import * as db from "../db";
 import { ENV } from "./env";
 import { getSessionCookieOptions } from "./cookies";
+import { logger, serializeError } from "./logger";
 
 /**
  * Simple local auth: email + password (no Manus OAuth).
@@ -77,7 +78,9 @@ export function registerLocalAuthRoutes(app: Express) {
 
       res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
     } catch (error) {
-      console.error("[Auth] Register failed:", error);
+      logger.error("auth_register_failed", "Provider registration failed", {
+        error: serializeError(error),
+      });
       res.status(500).json({ error: "Error interno del servidor." });
     }
   });
@@ -126,7 +129,9 @@ export function registerLocalAuthRoutes(app: Express) {
 
       res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
     } catch (error) {
-      console.error("[Auth] Login failed:", error);
+      logger.error("auth_login_failed", "Provider login failed", {
+        error: serializeError(error),
+      });
       res.status(500).json({ error: "Error interno del servidor." });
     }
   });

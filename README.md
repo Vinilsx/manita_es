@@ -32,20 +32,73 @@ Main flow:
 ### Option 1: Full app in Docker
 
 ```bash
-docker compose down -v --remove-orphans
-docker compose up --build
+docker compose --profile full-stack down -v --remove-orphans
+docker compose --profile full-stack up --build
 ```
 
 ### Option 2: Database in Docker and app locally
 
-Start only the database container and run the application locally with `npm`.
+Recommended development flow. Start only the database container and run the application locally with `npm`.
 
 Example flow:
 
 ```bash
-docker compose up postgres
+cp .env.example .env
 npm install
+npm run dev:db
+npm run dev:setup
 npm run dev
+```
+
+Stop the local database:
+
+```bash
+npm run dev:db:down
+```
+
+Useful database commands:
+
+```bash
+npm run db:migrate
+npm run db:seed
+npm run db:push
+```
+
+If you still want the full stack in Docker for debugging:
+
+```bash
+docker compose --profile full-stack up --build
+```
+
+## Development Notes
+
+- `docker-compose.yml` starts only PostgreSQL by default.
+- The app service is still available behind the `full-stack` Compose profile.
+- Local `npm run dev` is cross-platform and works on Windows via `cross-env`.
+- Drizzle commands now load `.env` automatically through `drizzle.config.ts`.
+- Seed commands also load `.env` automatically.
+
+## Runtime Logging
+
+The backend now includes a minimal structured logger for important runtime events.
+
+Current logging coverage includes:
+
+- server startup and fallback port selection
+- HTTP request logging with request id, status code, duration, and IP
+- database initialization failures
+- provider auth failures
+- public request creation
+- request confirmation email success/failure
+- lead unlock events
+- uncaught exceptions and unhandled rejections
+
+Use `LOG_LEVEL` in `.env` to control verbosity.
+
+Example:
+
+```bash
+LOG_LEVEL=warn
 ```
 
 ## Important Environment Notes

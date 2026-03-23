@@ -63,6 +63,7 @@ import {
   updateUserRole,
 } from "./db";
 import { sendRequestConfirmationEmail } from "./email";
+import { logger, serializeError } from "./_core/logger";
 import { moveRequestImageToAttached, storeRequestImageUpload } from "./request-images";
 import { assertCreateRequestRateLimit, assertUploadImageRateLimit } from "./request-rate-limit";
 
@@ -325,6 +326,14 @@ export const appRouter = router({
 
         if (!request) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
 
+        logger.debug("request_created", "Public service request created", {
+          requestId: request.id,
+          categoryId: request.categoryId,
+          subcategoryId: request.subcategoryId,
+          cityId: request.cityId,
+          hasImages: pendingImages.length > 0,
+        });
+
         if (pendingImages.length > 0) {
           const attachedImages = await Promise.all(
             imageTokens.map(async (uploadToken, index) => {
@@ -359,8 +368,16 @@ export const appRouter = router({
             contactPhoneAlt: request.contactPhoneAlt,
           });
           await updateRequestConfirmationStatus(request.id, "sent");
+          logger.debug("request_confirmation_sent", "Request confirmation email sent", {
+            requestId: request.id,
+            to: request.contactEmail,
+          });
         } catch (error) {
-          console.error("[Email] Failed to send request confirmation:", error);
+          logger.error("request_confirmation_failed", "Failed to send request confirmation email", {
+            requestId: request.id,
+            to: request.contactEmail,
+            error: serializeError(error),
+          });
           await updateRequestConfirmationStatus(request.id, "failed");
         }
 
@@ -470,6 +487,11 @@ export const appRouter = router({
         if (!request) throw new TRPCError({ code: "NOT_FOUND", message: "Solicitud no encontrada." });
 
         await unlockLead(profile.id, input.requestId, UNLOCK_COST);
+        logger.debug("lead_unlocked", "Provider unlocked a lead", {
+          providerId: profile.id,
+          requestId: input.requestId,
+          tokensSpent: UNLOCK_COST,
+        });
 
         // Notify provider
         await createNotification({

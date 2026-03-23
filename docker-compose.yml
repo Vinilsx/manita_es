@@ -17,8 +17,8 @@ services:
       interval: 5s
     networks:
       - manita-network
-
   app:
+    profiles: ["full-stack"]
     build:
       context: .
       dockerfile: Dockerfile.dev

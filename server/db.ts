@@ -18,6 +18,7 @@ import {
   users,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { logger, serializeError } from "./_core/logger";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _pool: Pool | null = null;
@@ -42,8 +43,11 @@ export async function getDb() {
     try {
       _pool = new Pool({ connectionString: process.env.DATABASE_URL });
       _db = drizzle(_pool);
+      logger.debug("database_connected", "Database connection pool initialized");
     } catch (error) {
-      console.warn("[Database] Failed to connect:", error);
+      logger.warn("database_connect_failed", "Failed to initialize database connection", {
+        error: serializeError(error),
+      });
       _db = null;
       _pool = null;
     }
@@ -57,7 +61,10 @@ export async function getDb() {
 export async function upsertUser(user: InsertUser): Promise<void> {
   if (!user.openId) throw new Error("User openId is required for upsert");
   const db = await getDb();
-  if (!db) { console.warn("[Database] Cannot upsert user: database not available"); return; }
+  if (!db) {
+    logger.warn("database_unavailable", "Cannot upsert user because the database is unavailable");
+    return;
+  }
 
   try {
     const values: InsertUser = { openId: user.openId };
@@ -80,7 +87,10 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 
     await db.insert(users).values(values).onConflictDoUpdate({ target: users.openId, set: updateSet });
   } catch (error) {
-    console.error("[Database] Failed to upsert user:", error);
+    logger.error("user_upsert_failed", "Failed to upsert user", {
+      openId: user.openId,
+      error: serializeError(error),
+    });
     throw error;
   }
 }
@@ -482,7 +492,7 @@ export async function unlockLead(providerId: number, requestId: number, tokensSp
 
   // Deduct tokens
   await db.update(providerProfiles)
-    .set({ tokenBalance: sql`tokenBalance - ${tokensSpent}` })
+    .set({ tokenBalance: sql`${providerProfiles.tokenBalance} - ${tokensSpent}` })
     .where(eq(providerProfiles.id, providerId));
 
   // Record transaction
@@ -529,7 +539,7 @@ export async function adminAddTokens(providerId: number, amount: number, reason:
   const db = await getDb();
   if (!db) throw new Error("DB not available");
   await db.update(providerProfiles)
-    .set({ tokenBalance: sql`tokenBalance + ${amount}` })
+    .set({ tokenBalance: sql`${providerProfiles.tokenBalance} + ${amount}` })
     .where(eq(providerProfiles.id, providerId));
   await db.insert(tokenTransactions).values({ providerId, delta: amount, reason });
 }
