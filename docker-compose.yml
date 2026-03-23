@@ -1,18 +1,17 @@
 services:
-  mysql:
-    image: mysql:8.0
-    container_name: manita-mysql
+  postgres:
+    image: public.ecr.aws/docker/library/postgres:16
+    container_name: manita-postgres
     environment:
-      MYSQL_ROOT_PASSWORD: root_password_123
-      MYSQL_DATABASE: manita_db
-      MYSQL_USER: manita_user
-      MYSQL_PASSWORD: manita_password_123
+      POSTGRES_DB: manita_db
+      POSTGRES_USER: manita_user
+      POSTGRES_PASSWORD: manita_password_123
     ports:
-      - "3306:3306"
+      - "5432:5432"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD-SHELL", "pg_isready -U manita_user -d manita_db"]
       timeout: 5s
       retries: 10
       interval: 5s
@@ -33,13 +32,13 @@ services:
       - /app/node_modules
       - /app/dist
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     networks:
       - manita-network
 
 volumes:
-  mysql_data:
+  postgres_data:
 
 networks:
   manita-network:
