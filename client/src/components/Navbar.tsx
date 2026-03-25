@@ -45,7 +45,7 @@ export default function Navbar() {
               <Hand className="h-5 w-5 text-white" strokeWidth={2.5} />
             </div>
             <span className="text-xl font-bold tracking-tight" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
-              Manita
+              ManitaPro
             </span>
           </Link>
 

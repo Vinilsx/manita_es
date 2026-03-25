@@ -17,6 +17,12 @@ Main flow:
 3. The provider can review the lead context before unlocking.
 4. After unlocking, the provider can see the customer contact details.
 
+Request timing:
+
+- The customer now provides a deadline range instead of a single preferred date.
+- The range is limited to the next 6 months.
+- The end date is stored so the platform can later classify requests as open or expired.
+
 ## Current Stack
 
 - Frontend: React + Vite + TypeScript
@@ -116,6 +122,7 @@ Application frontend.
 Important files:
 
 - `client/src/pages/SolicitarServicio.tsx`: public request creation wizard
+- `client/src/pages/SolicitudSuccess.tsx`: request success and confirmation view
 - `client/src/pages/pro/Leads.tsx`: provider leads listing
 - `client/src/pages/pro/Perfil.tsx`: provider profile, category, and city setup
 - `client/src/pages/admin/`: admin area
@@ -149,6 +156,7 @@ Validation helpers and shared constants used by frontend and backend.
 Important files:
 
 - `shared/phone.ts`: Spanish phone validation and normalization
+- `shared/request-deadline.ts`: deadline range validation, formatting, and internal urgency derivation
 - `shared/request-images.ts`: image upload rules
 - `shared/request-routing.ts`: postal code and route-context rules
 
@@ -159,8 +167,12 @@ Important files:
 - Name, email, and primary phone are required on requests.
 - Phone numbers must be Spanish and use the `+34` prefix.
 - A request can include up to 10 images.
+- A request must include a deadline range (`deadlineStartDate` and `deadlineEndDate`).
+- Deadline dates must be within the next 6 months.
+- The end date cannot be earlier than the start date.
 - Title, description, and images are visible before unlock.
 - Contact details are only visible after unlock.
+- Urgency is no longer chosen manually by the customer and is not exposed in the public flow.
 - For `Mudanzas`, the request must include:
   - origin city
   - origin postal code
@@ -195,12 +207,16 @@ Delivered:
 - moving request route context with structured origin/destination
 - public endpoint hardening with rate limiting
 - main migration from MySQL to PostgreSQL while keeping Drizzle
+- deadline range flow replacing the old single preferred date
+- success-page prefetch to avoid flashing partial confirmation content
+- removal of urgency selection from the public request form and visible request flows
 
 ## Known Constraints
 
 - Images are still stored locally; production should eventually move to object storage.
 - Some older strings may still contain encoding issues.
 - The seed must remain compatible with the PostgreSQL schema and baseline.
+- `drizzle/0001_request_deadline_range.sql` must be applied after the PostgreSQL baseline when bootstrapping an existing local database.
 
 ## Recommended Next Docs
 

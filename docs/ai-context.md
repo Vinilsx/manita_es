@@ -30,8 +30,13 @@ Important rules:
 - no login
 - name, email, and phone are required
 - Spanish phone with fixed `+34`
+- deadline range is required
+- deadline must stay within the next 6 months
+- end date cannot be earlier than start date
 - images can be attached
 - confirmation email is sent
+- public urgency selection has been removed from the UI
+- the success page is prefetched before navigation so the confirmation opens already hydrated
 
 ### Provider lead flow
 
@@ -43,7 +48,7 @@ Main files:
 
 Important rules:
 
-- before unlock: title, description, city, urgency, and images are visible
+- before unlock: title, description, city, deadline range, and images are visible
 - after unlock: contact details are visible
 - unlock consumes tokens
 
@@ -89,6 +94,15 @@ Rule:
   - 8MB per file
   - 40MB total
 
+### Deadline range
+
+- Shared helper: `shared/request-deadline.ts`
+- Requests now use:
+  - `deadlineStartDate`
+  - `deadlineEndDate`
+- The old `preferredDate` field has been replaced in the current flow
+- Internal urgency can still be derived from the deadline range when needed, but it is no longer shown to the customer
+
 ## Search and Location Notes
 
 - City search lives in `server/db.ts` -> `searchCities`
@@ -103,6 +117,7 @@ Rule:
 - ORM: Drizzle
 - Main schema: `drizzle/schema.ts`
 - Current migration baseline: `drizzle/0000_foamy_falcon.sql`
+- Follow-up request deadline migration: `drizzle/0001_request_deadline_range.sql`
 
 ## Docker State
 
@@ -131,7 +146,9 @@ If a new session needs fast context recovery, read in this order:
 4. `server/db.ts`
 5. `drizzle/schema.ts`
 6. `client/src/pages/SolicitarServicio.tsx`
-7. `client/src/pages/pro/Leads.tsx`
+7. `shared/request-deadline.ts`
+8. `client/src/pages/SolicitudSuccess.tsx`
+9. `client/src/pages/pro/Leads.tsx`
 
 ## Current Architecture Notes
 
@@ -139,6 +156,7 @@ If a new session needs fast context recovery, read in this order:
 - Frontend uses tRPC for the main application flows
 - Critical validation is split between `shared/` and `server/routers.ts`
 - Image upload is still local, not cloud-backed
+- The request success route depends on prefetched `requests.getById` data to avoid flashing partial confirmation UI
 
 ## Current Risks / Follow-ups
 
@@ -146,6 +164,7 @@ If a new session needs fast context recovery, read in this order:
 - review older strings with broken encoding
 - keep seeds and migrations aligned with PostgreSQL
 - if more categories later need origin/destination context, reuse the generic route fields already in place
+- if urgency is needed again in product decisions, prefer deriving it from `deadlineEndDate` instead of reintroducing manual selection
 
 ## Branch Context
 
@@ -153,5 +172,6 @@ If a new session starts from scratch, confirm:
 
 - current branch
 - PostgreSQL migration status
+- whether `drizzle/0001_request_deadline_range.sql` has been applied
 - whether Docker can bootstrap the app from zero with seed
 - whether city search still works without accents

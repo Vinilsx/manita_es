@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { formatDeadlineRange } from "@shared/request-deadline";
 import { BarChart3, Calendar, Eye } from "lucide-react";
 import { useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
@@ -18,12 +19,6 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   cancelled: { label: "Cancelada", color: "bg-red-100 text-red-700" },
 };
 
-const URGENCY_LABELS: Record<string, string> = {
-  high: "Urgente",
-  medium: "Normal",
-  low: "Sin prisa",
-};
-
 export default function AdminSolicitudes() {
   const { data: requests, isLoading } = trpc.admin.listRequests.useQuery();
   const [selected, setSelected] = useState<any | null>(null);
@@ -41,7 +36,7 @@ export default function AdminSolicitudes() {
           { label: "Total", value: requests?.length ?? 0, color: "text-blue-500", bg: "bg-blue-50" },
           { label: "Abiertas", value: requests?.filter(r => r.status === "open").length ?? 0, color: "text-green-500", bg: "bg-green-50" },
           { label: "Cerradas", value: requests?.filter(r => r.status === "closed").length ?? 0, color: "text-gray-500", bg: "bg-gray-50" },
-          { label: "Urgentes", value: requests?.filter(r => r.urgency === "high").length ?? 0, color: "text-red-500", bg: "bg-red-50" },
+          { label: "Con plazo", value: requests?.filter(r => r.deadlineEndDate).length ?? 0, color: "text-amber-500", bg: "bg-amber-50" },
         ].map((s, i) => (
           <Card key={i} className="shadow-soft border-border/60">
             <CardContent className="p-4">
@@ -79,9 +74,6 @@ export default function AdminSolicitudes() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-medium truncate max-w-[300px]">{req.title}</span>
                         <Badge className={`text-[10px] border-0 ${status.color}`}>{status.label}</Badge>
-                        {req.urgency && (
-                          <Badge variant="outline" className="text-[10px]">{URGENCY_LABELS[req.urgency]}</Badge>
-                        )}
                       </div>
                       <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
                         <div className="flex items-center gap-1">
@@ -122,8 +114,8 @@ export default function AdminSolicitudes() {
               </div>
               {[
                 { label: "Estado", value: STATUS_LABELS[selected.status ?? "open"]?.label },
-                { label: "Urgencia", value: URGENCY_LABELS[selected.urgency ?? "medium"] },
                 { label: "Fecha", value: new Date(selected.createdAt).toLocaleDateString("es-ES") },
+                { label: "Plazo del pedido", value: formatDeadlineRange(selected.deadlineStartDate, selected.deadlineEndDate) },
                 { label: "Contacto", value: selected.contactName },
                 { label: "Email", value: selected.contactEmail },
                 ...(selected.contactPhoneAlt ? [{ label: "Tel. alternativo", value: selected.contactPhoneAlt }] : []),

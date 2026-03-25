@@ -314,7 +314,8 @@ export async function createServiceRequest(data: {
   toPostalCode?: string;
   title: string;
   description: string;
-  preferredDate?: Date;
+  deadlineStartDate?: Date;
+  deadlineEndDate?: Date;
   urgency?: "low" | "medium" | "high";
   contactName: string;
   contactEmail: string;
@@ -457,6 +458,8 @@ export async function getMatchingLeads(providerId: number, page = 0, pageSize = 
     fromPostalCode: serviceRequests.fromPostalCode,
     toCity: serviceRequests.toCity,
     toPostalCode: serviceRequests.toPostalCode,
+    deadlineStartDate: serviceRequests.deadlineStartDate,
+    deadlineEndDate: serviceRequests.deadlineEndDate,
     title: serviceRequests.title,
     description: serviceRequests.description,
     urgency: serviceRequests.urgency,

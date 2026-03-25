@@ -88,7 +88,7 @@ export default function Home() {
               Tu pedido,{" "}
               <span className="gradient-text">tu manita.</span>
               <br />
-              Profesionales al click.
+              Profesionales al clic.
             </h1>
 
             <p className="text-lg md:text-xl text-muted-foreground mb-10 max-w-2xl mx-auto leading-relaxed">

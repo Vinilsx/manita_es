@@ -10,7 +10,7 @@ import { Card, CardContent } from "../components/ui/card";
 
 const HOW_IT_WORKS = [
   { step: "01", icon: <Users className="h-6 w-6" />, title: "Crea tu perfil", desc: "Regístrate, configura tus categorías de servicio y las ciudades donde trabajas." },
-  { step: "02", icon: <Lock className="h-6 w-6" />, title: "Ve los leads disponibles", desc: "Accede al listado de solicitudes que coinciden con tu perfil: categoría, ciudad y fecha." },
+  { step: "02", icon: <Lock className="h-6 w-6" />, title: "Ve los leads disponibles", desc: "Accede al listado de solicitudes que coinciden con tu perfil: categoría, ciudad y plazo." },
   { step: "03", icon: <Coins className="h-6 w-6" />, title: "Desbloquea con tokens", desc: "Gasta tokens para ver los datos de contacto del cliente y su solicitud completa." },
   { step: "04", icon: <TrendingUp className="h-6 w-6" />, title: "Contacta y trabaja", desc: "Llama o escribe directamente al cliente. Sin intermediarios, sin comisiones." },
 ];
