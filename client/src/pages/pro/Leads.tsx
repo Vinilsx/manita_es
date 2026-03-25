@@ -1,4 +1,5 @@
 ﻿import { trpc } from "@/lib/trpc";
+import { formatDeadlineRange } from "@shared/request-deadline";
 import { AlertCircle, Calendar, ChevronLeft, ChevronRight, Coins, Lock, Loader2, MapPin, Search, Unlock, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -35,18 +36,14 @@ type LeadItem = {
   fromPostalCode?: string | null;
   toCity?: string | null;
   toPostalCode?: string | null;
+  deadlineStartDate?: Date | null;
+  deadlineEndDate?: Date | null;
   urgency: "low" | "medium" | "high" | null;
   status: string;
   createdAt: Date;
   images?: LeadImage[];
   isUnlocked: boolean;
   unlockCost: number;
-};
-
-const URGENCY_LABELS: Record<string, { label: string; color: string }> = {
-  high: { label: "Urgente", color: "bg-red-100 text-red-700" },
-  medium: { label: "Normal", color: "bg-blue-100 text-blue-700" },
-  low: { label: "Sin prisa", color: "bg-gray-100 text-gray-700" },
 };
 
 export default function ProLeads() {
@@ -134,7 +131,6 @@ export default function ProLeads() {
       ) : (
         <div className="space-y-4">
           {leads.map(lead => {
-            const urgency = URGENCY_LABELS[lead.urgency ?? "medium"];
             const details = unlockedDetails[lead.id];
             const cityLabel = lead.cityProvince
               ? `${lead.cityName}, ${lead.cityProvince}`
@@ -149,7 +145,6 @@ export default function ProLeads() {
                     <div className="min-w-0 flex-1">
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-semibold">{lead.title}</h3>
-                        <Badge className={`border-0 text-[10px] ${urgency.color}`}>{urgency.label}</Badge>
                         {lead.isUnlocked ? (
                           <Badge className="border-0 bg-green-100 text-[10px] text-green-700">
                             <Unlock className="mr-1 h-3 w-3" />Desbloqueado
@@ -170,6 +165,10 @@ export default function ProLeads() {
 
                       <div className="mt-3 rounded-lg border border-border/60 bg-secondary/20 p-3">
                         <p className="text-sm text-foreground">{lead.description}</p>
+                        <p className="mt-3 text-sm">
+                          <span className="text-xs font-semibold text-muted-foreground">Plazo del pedido</span><br />
+                          {formatDeadlineRange(lead.deadlineStartDate, lead.deadlineEndDate)}
+                        </p>
                         {lead.fromCity && lead.fromPostalCode && lead.toCity && lead.toPostalCode ? (
                           <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                             <div className="rounded-lg border border-border/60 bg-background p-3">
@@ -262,11 +261,6 @@ export default function ProLeads() {
           {selectedLead ? (
             <div className="my-2 rounded-lg border border-border/60 bg-secondary/50 p-3">
               <p className="text-sm font-medium">{selectedLead.title}</p>
-              <div className="mt-1 flex items-center gap-2">
-                <Badge className={`border-0 text-[10px] ${URGENCY_LABELS[selectedLead.urgency ?? "medium"].color}`}>
-                  {URGENCY_LABELS[selectedLead.urgency ?? "medium"].label}
-                </Badge>
-              </div>
             </div>
           ) : null}
 

@@ -140,7 +140,7 @@ describe("role-based access control", () => {
 // Service requests
 // ---------------------------------------------------------------------------
 describe("requests router", () => {
-  it("create rejects unauthenticated users", async () => {
+  it("create validates public request input", async () => {
     const caller = appRouter.createCaller(makePublicCtx());
 
     await expect(
@@ -148,10 +148,13 @@ describe("requests router", () => {
         title: "Necesito fontanero",
         description: "Tengo una fuga en el baño",
         categoryId: 1,
+        subcategoryId: 1,
         cityId: 1,
-        urgency: "high",
+        deadlineStartDate: "2026-04-01",
+        deadlineEndDate: "2026-04-03",
         contactName: "Juan",
         contactEmail: "juan@example.com",
+        contactPhone: "+34600111222",
       })
     ).rejects.toBeDefined();
   });

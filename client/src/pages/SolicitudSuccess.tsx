@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { formatDeadlineRange } from "@shared/request-deadline";
 import { ArrowRight, CheckCircle2, Clock, Mail, MessageSquare, Star } from "lucide-react";
 import { Link, useParams } from "wouter";
 import Footer from "../components/Footer";
@@ -18,7 +19,7 @@ export default function SolicitudSuccess() {
   const { id } = useParams<{ id: string }>();
   const requestId = parseInt(id ?? "0");
 
-  const { data: request, isLoading } = trpc.requests.getById.useQuery(
+  const { data: request } = trpc.requests.getById.useQuery(
     { id: requestId },
     { enabled: !!requestId && requestId > 0 }
   );
@@ -48,7 +49,7 @@ export default function SolicitudSuccess() {
           </div>
 
           {/* Request summary */}
-          {!isLoading && request && (
+          {request ? (
             <Card className="shadow-soft border-border/60 mb-8">
               <CardContent className="p-6">
                 <h3 className="font-semibold mb-4">Resumen de tu solicitud</h3>
@@ -62,14 +63,14 @@ export default function SolicitudSuccess() {
                     <Badge className="bg-green-100 text-green-700 border-0 text-xs">Abierta</Badge>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Urgencia</span>
-                    <span className="font-medium capitalize">
-                      {request.urgency === "high" ? "Urgente" : request.urgency === "low" ? "Sin prisa" : "Normal"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Publicada</span>
                     <span className="font-medium">{new Date(request.createdAt).toLocaleDateString("es-ES")}</span>
+                  </div>
+                  <div className="flex justify-between gap-4 text-sm">
+                    <span className="text-muted-foreground">Plazo del pedido</span>
+                    <span className="max-w-[60%] text-right font-medium">
+                      {formatDeadlineRange(request.deadlineStartDate, request.deadlineEndDate)}
+                    </span>
                   </div>
                   {request.fromCity && request.fromPostalCode && request.toCity && request.toPostalCode ? (
                     <>
@@ -86,7 +87,7 @@ export default function SolicitudSuccess() {
                 </div>
               </CardContent>
             </Card>
-          )}
+          ) : null}
 
           {/* What happens next */}
           <div className="mb-8">

@@ -12,10 +12,10 @@ export default function Footer() {
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
                 <Hand className="h-4 w-4 text-white" strokeWidth={2.5} />
               </div>
-              <span className="text-lg font-bold" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Manita</span>
+              <span className="text-lg font-bold" style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}>ManitaPro</span>
             </Link>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Tu pedido, tu manita.<br />Profesionales al click.
+              Tu pedido, tu manita.<br />Profesionales al clic.
             </p>
           </div>
 
@@ -51,7 +51,7 @@ export default function Footer() {
         </div>
 
         <div className="mt-10 pt-6 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} Manita. Todos los derechos reservados.</p>
+          <p>© {new Date().getFullYear()} ManitaPro. Todos los derechos reservados.</p>
           <p>Hecho con ❤️ en España</p>
         </div>
       </div>

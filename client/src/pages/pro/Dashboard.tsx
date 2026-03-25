@@ -83,9 +83,6 @@ export default function ProDashboard() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium truncate">{lead.title}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <Badge variant="outline" className="text-[10px]">
-                          {lead.urgency === "high" ? "Urgente" : lead.urgency === "low" ? "Sin prisa" : "Normal"}
-                        </Badge>
                         {lead.isUnlocked && <Badge className="text-[10px] bg-green-100 text-green-700 border-0">Desbloqueado</Badge>}
                       </div>
                     </div>

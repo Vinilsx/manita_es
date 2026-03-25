@@ -2,6 +2,12 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
+import {
+  deriveUrgencyFromDeadline,
+  getRequestDeadlineBounds,
+  isValidDateInputValue,
+  parseDateInputValue,
+} from "@shared/request-deadline";
 import { isValidSpanishPostalCode, MOVING_CATEGORY_SLUG } from "@shared/request-routing";
 import {
   REQUEST_IMAGE_MAX_BYTES,
@@ -111,6 +117,12 @@ const optionalSpanishPhoneSchema = z
   .optional()
   .transform(value => (value && value.length > 0 ? value : undefined))
   .refine(value => value === undefined || isValidSpanishPhone(value), "Introduce un teléfono español válido (+34)");
+
+const requiredDateInputSchema = z
+  .string()
+  .trim()
+  .min(1, "Selecciona una fecha")
+  .refine(isValidDateInputValue, "Selecciona una fecha válida");
 
 // ---------------------------------------------------------------------------
 // App Router
@@ -248,8 +260,8 @@ export const appRouter = router({
           toPostalCode: optionalPostalCodeSchema,
           title: z.string().min(5).max(200),
           description: z.string().min(10),
-          preferredDate: z.string().optional(),
-          urgency: z.enum(["low", "medium", "high"]).optional(),
+          deadlineStartDate: requiredDateInputSchema,
+          deadlineEndDate: requiredDateInputSchema,
           contactName: z.string().min(2).max(120),
           contactEmail: z.string().email(),
           contactPhone: spanishPhoneSchema,
@@ -281,6 +293,36 @@ export const appRouter = router({
         const normalizedFromPostalCode = input.fromPostalCode?.trim();
         const normalizedToCity = input.toCity?.trim();
         const normalizedToPostalCode = input.toPostalCode?.trim();
+        const { minDate, maxDate } = getRequestDeadlineBounds();
+        const deadlineStartDate = parseDateInputValue(input.deadlineStartDate);
+        const deadlineEndDate = parseDateInputValue(input.deadlineEndDate);
+
+        if (!deadlineStartDate || !deadlineEndDate) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Debes indicar un plazo válido para el servicio." });
+        }
+
+        if (input.deadlineStartDate < minDate || input.deadlineStartDate > maxDate) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `La fecha inicial debe estar entre hoy y los próximos 6 meses.`,
+          });
+        }
+
+        if (input.deadlineEndDate < minDate || input.deadlineEndDate > maxDate) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `La fecha final debe estar entre hoy y los próximos 6 meses.`,
+          });
+        }
+
+        if (input.deadlineEndDate < input.deadlineStartDate) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "La fecha final no puede ser anterior a la fecha inicial.",
+          });
+        }
+
+        const derivedUrgency = deriveUrgencyFromDeadline(deadlineEndDate);
 
         if (isMovingRequest) {
           if (!normalizedFromPostalCode || !isValidSpanishPostalCode(normalizedFromPostalCode)) {
@@ -316,8 +358,9 @@ export const appRouter = router({
           toPostalCode: normalizedToPostalCode,
           title: input.title,
           description: input.description,
-          preferredDate: input.preferredDate ? new Date(input.preferredDate) : undefined,
-          urgency: input.urgency,
+          deadlineStartDate,
+          deadlineEndDate,
+          urgency: derivedUrgency,
           contactName: input.contactName,
           contactEmail: input.contactEmail,
           contactPhone: toSpanishE164(input.contactPhone),
@@ -362,8 +405,8 @@ export const appRouter = router({
             contactEmail: request.contactEmail,
             title: request.title,
             description: request.description,
-            urgency: request.urgency,
-            preferredDate: request.preferredDate,
+            deadlineStartDate: request.deadlineStartDate,
+            deadlineEndDate: request.deadlineEndDate,
             contactPhone: request.contactPhone,
             contactPhoneAlt: request.contactPhoneAlt,
           });
@@ -403,6 +446,8 @@ export const appRouter = router({
           fromPostalCode: req.fromPostalCode,
           toCity: req.toCity,
           toPostalCode: req.toPostalCode,
+          deadlineStartDate: req.deadlineStartDate,
+          deadlineEndDate: req.deadlineEndDate,
           title: req.title,
           description: req.description,
           urgency: req.urgency,

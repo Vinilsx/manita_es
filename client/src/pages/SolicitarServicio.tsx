@@ -1,6 +1,15 @@
 import { trpc } from "@/lib/trpc";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { addMonths } from "date-fns";
 import { formatSpanishPhoneDisplay, isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
+import {
+  formatDateInputValue,
+  formatDeadlineDate,
+  formatDeadlineRange,
+  getRequestDeadlineBounds,
+  isValidDateInputValue,
+  parseDateInputValue,
+} from "@shared/request-deadline";
 import { isValidSpanishPostalCode, MOVING_CATEGORY_SLUG } from "@shared/request-routing";
 import {
   REQUEST_IMAGE_ALLOWED_MIME_TYPES,
@@ -11,10 +20,9 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
-  Calendar,
+  CalendarDays,
   CheckCircle2,
   ChevronRight,
-  Clock,
   ImagePlus,
   Loader2,
   Mail,
@@ -24,7 +32,6 @@ import {
   User,
   Wrench,
   X,
-  Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
@@ -32,31 +39,88 @@ import { useLocation, useSearch } from "wouter";
 import { z } from "zod";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
+import { Calendar as DateCalendar } from "../components/ui/calendar";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../components/ui/input-group";
 import { Label } from "../components/ui/label";
-import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Textarea } from "../components/ui/textarea";
 
-const wizardSchema = z.object({
-  categoryId: z.number().min(1, "Selecciona una categoria"),
-  subcategoryId: z.number().min(1, "Selecciona un servicio"),
-  title: z.string().min(5, "El titulo debe tener al menos 5 caracteres").max(200),
-  description: z.string().min(10, "Describe tu necesidad con al menos 10 caracteres"),
-  cityId: z.number().min(1, "Selecciona una ciudad"),
-  fromCity: z.string().optional(),
-  fromPostalCode: z.string().optional().refine(value => !value || isValidSpanishPostalCode(value), "Introduce un codigo postal espanol valido"),
-  toCity: z.string().optional(),
-  toPostalCode: z.string().optional().refine(value => !value || isValidSpanishPostalCode(value), "Introduce un codigo postal espanol valido"),
-  preferredDate: z.string().optional(),
-  urgency: z.enum(["low", "medium", "high"]).optional(),
-  contactName: z.string().min(2, "Introduce tu nombre completo"),
-  contactEmail: z.string().email("Introduce un email valido"),
-  contactPhone: z.string().min(1).refine(v => isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
-  contactPhoneAlt: z.string().optional().refine(v => !v || isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
-  honeypot: z.string().max(0).optional(),
-});
+const wizardSchema = z
+  .object({
+    categoryId: z
+      .number({
+        error: issue => (issue.input === undefined ? "Selecciona una categoria" : "Selecciona una categoria"),
+      })
+      .min(1, "Selecciona una categoria"),
+    subcategoryId: z
+      .number({
+        error: issue => (issue.input === undefined ? "Selecciona un servicio" : "Selecciona un servicio"),
+      })
+      .min(1, "Selecciona un servicio"),
+    title: z.string().min(5, "El titulo debe tener al menos 5 caracteres").max(200),
+    description: z.string().min(10, "Describe tu necesidad con al menos 10 caracteres"),
+    cityId: z
+      .number({
+        error: issue => (issue.input === undefined ? "Selecciona una ciudad" : "Selecciona una ciudad"),
+      })
+      .min(1, "Selecciona una ciudad"),
+    fromCity: z.string().optional(),
+    fromPostalCode: z.string().optional().refine(value => !value || isValidSpanishPostalCode(value), "Introduce un codigo postal espanol valido"),
+    toCity: z.string().optional(),
+    toPostalCode: z.string().optional().refine(value => !value || isValidSpanishPostalCode(value), "Introduce un codigo postal espanol valido"),
+    deadlineStartDate: z
+      .string({
+        error: issue => (issue.input === undefined ? "Selecciona la fecha inicial" : "Selecciona la fecha inicial"),
+      })
+      .min(1, "Selecciona la fecha inicial")
+      .refine(isValidDateInputValue, "Selecciona una fecha valida"),
+    deadlineEndDate: z
+      .string({
+        error: issue => (issue.input === undefined ? "Selecciona la fecha final" : "Selecciona la fecha final"),
+      })
+      .min(1, "Selecciona la fecha final")
+      .refine(isValidDateInputValue, "Selecciona una fecha valida"),
+    contactName: z.string().min(2, "Introduce tu nombre completo"),
+    contactEmail: z.string().email("Introduce un email valido"),
+    contactPhone: z.string().min(1).refine(v => isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
+    contactPhoneAlt: z.string().optional().refine(v => !v || isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
+    honeypot: z.string().max(0).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const { minDate, maxDate } = getRequestDeadlineBounds();
+
+    if (data.deadlineStartDate && (data.deadlineStartDate < minDate || data.deadlineStartDate > maxDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deadlineStartDate"],
+        message: "La fecha inicial debe estar dentro de los proximos 6 meses.",
+      });
+    }
+
+    if (data.deadlineEndDate && (data.deadlineEndDate < minDate || data.deadlineEndDate > maxDate)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deadlineEndDate"],
+        message: "La fecha final debe estar dentro de los proximos 6 meses.",
+      });
+    }
+
+    if (
+      data.deadlineStartDate &&
+      data.deadlineEndDate &&
+      isValidDateInputValue(data.deadlineStartDate) &&
+      isValidDateInputValue(data.deadlineEndDate) &&
+      data.deadlineEndDate < data.deadlineStartDate
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["deadlineEndDate"],
+        message: "La fecha final no puede ser anterior a la fecha inicial.",
+      });
+    }
+  });
 
 type WizardData = z.infer<typeof wizardSchema>;
 type PendingImage = { file: File; previewUrl: string };
@@ -68,12 +132,6 @@ const STEPS = [
   { id: 4, label: "Contacto" },
   { id: 5, label: "Revision" },
 ];
-
-const URGENCY_OPTIONS = [
-  { value: "low", label: "Sin prisa", desc: "En los proximos dias", icon: <Clock className="h-4 w-4" /> },
-  { value: "medium", label: "Normal", desc: "Esta semana", icon: <Calendar className="h-4 w-4" /> },
-  { value: "high", label: "Urgente", desc: "Hoy o manana", icon: <Zap className="h-4 w-4" /> },
-] as const;
 
 const formatBytes = (value: number) =>
   value >= 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`;
@@ -87,6 +145,7 @@ const fileToBase64 = (file: File) =>
   });
 
 export default function SolicitarServicio() {
+  const utils = trpc.useUtils();
   const searchString = useSearch();
   const [, navigate] = useLocation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -99,6 +158,9 @@ export default function SolicitarServicio() {
   const [selectedSubcategoryName, setSelectedSubcategoryName] = useState("");
   const [selectedImages, setSelectedImages] = useState<PendingImage[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [isDeadlineStartOpen, setIsDeadlineStartOpen] = useState(false);
+  const [isDeadlineEndOpen, setIsDeadlineEndOpen] = useState(false);
+  const [submissionPhase, setSubmissionPhase] = useState<"idle" | "uploading" | "prefetching">("idle");
 
   const params = useMemo(() => new URLSearchParams(searchString), [searchString]);
   const preCategory = params.get("categoria") ? parseInt(params.get("categoria")!, 10) : undefined;
@@ -113,7 +175,8 @@ export default function SolicitarServicio() {
       fromPostalCode: "",
       toCity: "",
       toPostalCode: "",
-      urgency: "medium",
+      deadlineStartDate: "",
+      deadlineEndDate: "",
       contactPhoneAlt: "",
       honeypot: "",
     },
@@ -130,6 +193,17 @@ export default function SolicitarServicio() {
   const watchedSubcategoryId = watch("subcategoryId");
   const watchedCityId = watch("cityId");
   const watchedToCity = watch("toCity");
+  const watchedDeadlineStartDate = watch("deadlineStartDate");
+  const watchedDeadlineEndDate = watch("deadlineEndDate");
+  const { minDate, maxDate } = getRequestDeadlineBounds();
+  const minDeadlineDate = parseDateInputValue(minDate) ?? new Date();
+  const maxDeadlineDate = parseDateInputValue(maxDate) ?? addMonths(new Date(), 6);
+  const deadlineStartDateValue = parseDateInputValue(watchedDeadlineStartDate);
+  const deadlineEndDateValue = parseDateInputValue(watchedDeadlineEndDate);
+  const deadlineSummary = formatDeadlineRange(
+    deadlineStartDateValue,
+    deadlineEndDateValue
+  );
 
   const { data: categories } = trpc.categories.list.useQuery();
   const { data: subcategoryData } = trpc.categories.listSubcategories.useQuery(
@@ -145,9 +219,7 @@ export default function SolicitarServicio() {
     { enabled: destinationCitySearch.length >= 2 }
   );
   const uploadImage = trpc.requests.uploadImage.useMutation();
-  const createRequest = trpc.requests.create.useMutation({
-    onSuccess: data => navigate(`/solicitud/${data.id}`),
-  });
+  const createRequest = trpc.requests.create.useMutation();
 
   useEffect(() => {
     if (!preCategory || !categories) return;
@@ -249,8 +321,8 @@ export default function SolicitarServicio() {
           ? ["title", "description"]
           : step === 3
             ? (isMovingRequest
-                ? ["cityId", "fromCity", "fromPostalCode", "toCity", "toPostalCode"]
-                : ["cityId"])
+                ? ["cityId", "fromCity", "fromPostalCode", "toCity", "toPostalCode", "deadlineStartDate", "deadlineEndDate"]
+                : ["cityId", "deadlineStartDate", "deadlineEndDate"])
             : ["contactName", "contactEmail", "contactPhone", "contactPhoneAlt"];
     const valid = await form.trigger(fields as (keyof WizardData)[]);
     if (valid) setStep(current => Math.min(current + 1, 5));
@@ -259,6 +331,7 @@ export default function SolicitarServicio() {
   const goBack = () => setStep(current => Math.max(current - 1, 1));
 
   const onSubmit = async (data: WizardData) => {
+    setSubmissionPhase("uploading");
     const imageTokens: string[] = [];
     for (const image of selectedImages) {
       const uploaded = await uploadImage.mutateAsync({
@@ -268,19 +341,35 @@ export default function SolicitarServicio() {
       imageTokens.push(uploaded.uploadToken);
     }
 
-    await createRequest.mutateAsync({
+    const createdRequest = await createRequest.mutateAsync({
       ...data,
       contactPhone: toSpanishE164(data.contactPhone),
       contactPhoneAlt: data.contactPhoneAlt ? toSpanishE164(data.contactPhoneAlt) : undefined,
       imageTokens,
     });
+
+    setSubmissionPhase("prefetching");
+    await utils.requests.getById.fetch({ id: createdRequest.id });
+    navigate(`/solicitud/${createdRequest.id}`);
   };
 
-  const isSubmitting = createRequest.isPending || uploadImage.isPending;
+  const isSubmitting = createRequest.isPending || uploadImage.isPending || submissionPhase === "prefetching";
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
       <Navbar />
+
+      {isSubmitting ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <div className="mx-4 w-full max-w-sm rounded-2xl border border-border/60 bg-background p-6 text-center shadow-soft">
+            <Loader2 className="mx-auto mb-4 h-8 w-8 animate-spin text-primary" />
+            <h2 className="text-lg font-semibold">Enviando solicitud</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Estamos procesando tu pedido. En unos segundos te mostraremos la confirmacion.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="sticky top-16 z-40 border-b border-border/60 bg-background/95 backdrop-blur-sm">
         <div className="container py-4">
@@ -621,36 +710,86 @@ export default function SolicitarServicio() {
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="preferredDate" className="font-semibold">Fecha preferida</Label>
-                  <Input id="preferredDate" type="date" {...form.register("preferredDate")} min={new Date().toISOString().split("T")[0]} />
+                  <div className="flex items-center justify-between gap-3">
+                    <Label className="font-semibold">Plazo del pedido <span className="text-destructive">*</span></Label>
+                    <p className="text-xs text-muted-foreground">Maximo hasta {maxDate.split("-").reverse().join("/")}</p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">Desde</Label>
+                      <Popover open={isDeadlineStartOpen} onOpenChange={setIsDeadlineStartOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className={`w-full justify-between text-left font-normal ${!deadlineStartDateValue ? "text-muted-foreground" : ""}`}
+                          >
+                            <span>{deadlineStartDateValue ? formatDeadlineDate(deadlineStartDateValue) : "Selecciona fecha inicial"}</span>
+                            <CalendarDays className="h-4 w-4" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <DateCalendar
+                            mode="single"
+                            selected={deadlineStartDateValue}
+                            defaultMonth={deadlineStartDateValue ?? minDeadlineDate}
+                            onSelect={date => {
+                              if (!date) return;
+                              const nextValue = formatDateInputValue(date);
+                              setValue("deadlineStartDate", nextValue, { shouldDirty: true, shouldValidate: true });
+                              if (deadlineEndDateValue && deadlineEndDateValue < date) {
+                                setValue("deadlineEndDate", "", { shouldDirty: true, shouldValidate: true });
+                              }
+                              setIsDeadlineStartOpen(false);
+                            }}
+                            disabled={date => date < minDeadlineDate || date > maxDeadlineDate}
+                            startMonth={minDeadlineDate}
+                            endMonth={maxDeadlineDate}
+                            captionLayout="dropdown"
+                          />
+                        </PopoverContent>
+                      </Popover>
+                      {errors.deadlineStartDate ? <p className="text-xs text-destructive">{errors.deadlineStartDate.message}</p> : null}
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">Hasta</Label>
+                      <Popover open={isDeadlineEndOpen} onOpenChange={setIsDeadlineEndOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className={`w-full justify-between text-left font-normal ${!deadlineEndDateValue ? "text-muted-foreground" : ""}`}
+                          >
+                            <span>{deadlineEndDateValue ? formatDeadlineDate(deadlineEndDateValue) : "Selecciona fecha final"}</span>
+                            <CalendarDays className="h-4 w-4" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <DateCalendar
+                            mode="single"
+                            selected={deadlineEndDateValue}
+                            defaultMonth={deadlineEndDateValue ?? deadlineStartDateValue ?? minDeadlineDate}
+                            onSelect={date => {
+                              if (!date) return;
+                              setValue("deadlineEndDate", formatDateInputValue(date), { shouldDirty: true, shouldValidate: true });
+                              setIsDeadlineEndOpen(false);
+                            }}
+                            disabled={date => date < (deadlineStartDateValue ?? minDeadlineDate) || date > maxDeadlineDate}
+                            startMonth={deadlineStartDateValue ?? minDeadlineDate}
+                            endMonth={maxDeadlineDate}
+                            captionLayout="dropdown"
+                          />
+                        </PopoverContent>
+                      </Popover>
+                      {errors.deadlineEndDate ? <p className="text-xs text-destructive">{errors.deadlineEndDate.message}</p> : null}
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Indica el intervalo en el que te gustaria realizar el trabajo.
+                  </p>
                 </div>
 
-                <div className="space-y-3">
-                  <Label className="font-semibold">Urgencia</Label>
-                  <RadioGroup
-                    value={watch("urgency") ?? "medium"}
-                    onValueChange={value => setValue("urgency", value as WizardData["urgency"])}
-                    className="grid grid-cols-3 gap-3"
-                  >
-                    {URGENCY_OPTIONS.map(option => (
-                      <div key={option.value}>
-                        <RadioGroupItem value={option.value} id={`urgency-${option.value}`} className="sr-only" />
-                        <Label
-                          htmlFor={`urgency-${option.value}`}
-                          className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border p-4 text-center transition-all ${
-                            watch("urgency") === option.value
-                              ? "border-primary bg-primary/5 ring-2 ring-primary/20"
-                              : "border-border hover:border-primary/40"
-                          }`}
-                        >
-                          <div className={watch("urgency") === option.value ? "text-primary" : "text-muted-foreground"}>{option.icon}</div>
-                          <span className="text-xs font-semibold">{option.label}</span>
-                          <span className="text-[10px] text-muted-foreground">{option.desc}</span>
-                        </Label>
-                      </div>
-                    ))}
-                  </RadioGroup>
-                </div>
               </div>
             )}
 
@@ -738,7 +877,7 @@ export default function SolicitarServicio() {
                   <p><strong>Ciudad:</strong> {selectedCityName}</p>
                   {isMovingRequest ? <p><strong>Origen:</strong> {selectedCityName} ({watch("fromPostalCode")})</p> : null}
                   {isMovingRequest ? <p><strong>Destino:</strong> {watch("toCity")} ({watch("toPostalCode")})</p> : null}
-                  <p><strong>Urgencia:</strong> {URGENCY_OPTIONS.find(option => option.value === watch("urgency"))?.label ?? "Normal"}</p>
+                  <p><strong>Plazo del pedido:</strong> {deadlineSummary}</p>
                   <p><strong>Nombre:</strong> {watch("contactName")}</p>
                   <p><strong>Email:</strong> {watch("contactEmail")}</p>
                   <p><strong>Telefono:</strong> {formatSpanishPhoneDisplay(toSpanishE164(watch("contactPhone")))}</p>
@@ -788,7 +927,7 @@ export default function SolicitarServicio() {
                   {isSubmitting ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Subiendo y enviando...
+                      Enviando solicitud...
                     </>
                   ) : (
                     <>

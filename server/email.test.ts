@@ -38,12 +38,13 @@ describe("request confirmation email", () => {
       contactPhoneAlt: "+34611999888",
       title: "Necesito un electricista",
       description: "Tengo una avería en el cuadro eléctrico.",
-      urgency: "high",
-      preferredDate: new Date("2026-03-20T00:00:00.000Z"),
+      deadlineStartDate: new Date("2026-03-20T12:00:00.000Z"),
+      deadlineEndDate: new Date("2026-03-25T12:00:00.000Z"),
     });
 
     expect(email.subject).toContain("#42");
     expect(email.text).toContain("Próximos pasos");
+    expect(email.text).toContain("Plazo del pedido: Del 20/03/2026 al 25/03/2026");
     expect(email.html).toContain("Solicitud recibida");
     expect(email.to).toBe("ana@example.com");
   });

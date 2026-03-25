@@ -1,4 +1,5 @@
 import { ENV } from "./_core/env";
+import { formatDeadlineRange } from "@shared/request-deadline";
 import { logger } from "./_core/logger";
 
 export type EmailMessage = {
@@ -45,8 +46,8 @@ export type RequestConfirmationInput = {
   contactEmail: string;
   title: string;
   description: string;
-  urgency?: "low" | "medium" | "high" | null;
-  preferredDate?: Date | null;
+  deadlineStartDate?: Date | null;
+  deadlineEndDate?: Date | null;
   contactPhone: string;
   contactPhoneAlt?: string | null;
 };
@@ -145,30 +146,8 @@ export function getEmailProvider(): EmailProvider {
   return providerSingleton;
 }
 
-function formatUrgencyLabel(urgency?: "low" | "medium" | "high" | null) {
-  switch (urgency) {
-    case "low":
-      return "Sin prisa";
-    case "high":
-      return "Urgente";
-    case "medium":
-    default:
-      return "Normal";
-  }
-}
-
-function formatPreferredDate(preferredDate?: Date | null) {
-  if (!preferredDate) return "Sin fecha preferida";
-  return preferredDate.toLocaleDateString("es-ES", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
 export function buildRequestConfirmationEmail(input: RequestConfirmationInput): EmailMessage {
-  const urgencyLabel = formatUrgencyLabel(input.urgency);
-  const preferredDateLabel = formatPreferredDate(input.preferredDate);
+  const deadlineLabel = formatDeadlineRange(input.deadlineStartDate, input.deadlineEndDate);
   const safeDescription = input.description.trim();
 
   return {
@@ -180,8 +159,7 @@ export function buildRequestConfirmationEmail(input: RequestConfirmationInput): 
       "Hemos recibido tu solicitud correctamente.",
       `ID de solicitud: #${input.requestId}`,
       `Título: ${input.title}`,
-      `Urgencia: ${urgencyLabel}`,
-      `Fecha preferida: ${preferredDateLabel}`,
+      `Plazo del pedido: ${deadlineLabel}`,
       `Teléfono principal: ${input.contactPhone}`,
       ...(input.contactPhoneAlt ? [`Teléfono alternativo: ${input.contactPhoneAlt}`] : []),
       `Resumen: ${safeDescription}`,
@@ -201,8 +179,7 @@ export function buildRequestConfirmationEmail(input: RequestConfirmationInput): 
         <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; margin: 20px 0;">
           <p style="margin: 0 0 8px;"><strong>ID de solicitud:</strong> #${input.requestId}</p>
           <p style="margin: 0 0 8px;"><strong>Título:</strong> ${input.title}</p>
-          <p style="margin: 0 0 8px;"><strong>Urgencia:</strong> ${urgencyLabel}</p>
-          <p style="margin: 0 0 8px;"><strong>Fecha preferida:</strong> ${preferredDateLabel}</p>
+          <p style="margin: 0 0 8px;"><strong>Plazo del pedido:</strong> ${deadlineLabel}</p>
           <p style="margin: 0 0 8px;"><strong>Teléfono principal:</strong> ${input.contactPhone}</p>
           ${
             input.contactPhoneAlt
