@@ -1,4 +1,5 @@
 ﻿import { trpc } from "@/lib/trpc";
+import { getContactPreferenceLabel } from "@shared/contact";
 import { formatDeadlineRange } from "@shared/request-deadline";
 import { AlertCircle, Calendar, ChevronLeft, ChevronRight, Coins, Lock, Loader2, MapPin, Search, Unlock, X } from "lucide-react";
 import { useState } from "react";
@@ -207,6 +208,7 @@ export default function ProLeads() {
                           <p className="text-xs font-semibold text-green-800">Datos de contacto:</p>
                           <p className="text-sm font-medium">{details.contactName}</p>
                           <p className="text-sm text-green-700">{details.contactEmail}</p>
+                          {details.contactPreference ? <p className="text-sm text-green-700">Contacto preferido: {getContactPreferenceLabel(details.contactPreference)}</p> : null}
                           {details.contactPhone ? <p className="text-sm text-green-700">{details.contactPhone}</p> : null}
                           {details.contactPhoneAlt ? <p className="text-sm text-green-700">{details.contactPhoneAlt}</p> : null}
                         </div>

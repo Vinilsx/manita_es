@@ -16,6 +16,8 @@ export const urgencyEnum = pgEnum("request_urgency", ["low", "medium", "high"]);
 export const requestStatusEnum = pgEnum("request_status", ["open", "in_progress", "closed", "cancelled"]);
 export const requestConfirmationStatusEnum = pgEnum("request_confirmation_status", ["pending", "sent", "failed"]);
 export const notificationTypeEnum = pgEnum("notification_type", ["new_lead", "token_added", "lead_unlocked", "system"]);
+export const contactPreferenceEnum = pgEnum("contact_preference", ["email", "phone", "whatsapp"]);
+export const phoneVerificationPurposeEnum = pgEnum("phone_verification_purpose", ["request_contact", "provider_signup"]);
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -125,8 +127,10 @@ export const serviceRequests = pgTable("serviceRequests", {
   status: requestStatusEnum().default("open").notNull(),
   contactName: varchar("contactName", { length: 120 }).notNull(),
   contactEmail: varchar("contactEmail", { length: 320 }).notNull(),
+  contactPreference: contactPreferenceEnum().default("phone").notNull(),
   contactPhone: varchar("contactPhone", { length: 30 }).notNull(),
   contactPhoneAlt: varchar("contactPhoneAlt", { length: 30 }),
+  contactPhoneVerifiedAt: timestamp("contactPhoneVerifiedAt", { mode: "date" }),
   requestConfirmationStatus: requestConfirmationStatusEnum().default("pending").notNull(),
   requestConfirmationSentAt: timestamp("requestConfirmationSentAt", { mode: "date" }),
   honeypot: varchar("honeypot", { length: 100 }),
@@ -136,6 +140,20 @@ export const serviceRequests = pgTable("serviceRequests", {
 
 export type ServiceRequest = typeof serviceRequests.$inferSelect;
 export type InsertServiceRequest = typeof serviceRequests.$inferInsert;
+
+export const phoneVerifications = pgTable("phoneVerifications", {
+  id: serial("id").primaryKey(),
+  phone: varchar("phone", { length: 30 }).notNull(),
+  purpose: phoneVerificationPurposeEnum().notNull(),
+  verificationCode: varchar("verificationCode", { length: 10 }).notNull(),
+  verificationToken: varchar("verificationToken", { length: 64 }).notNull().unique(),
+  expiresAt: timestamp("expiresAt", { mode: "date" }).notNull(),
+  verifiedAt: timestamp("verifiedAt", { mode: "date" }),
+  consumedAt: timestamp("consumedAt", { mode: "date" }),
+  createdAt: timestamp("createdAt", { mode: "date" }).defaultNow().notNull(),
+});
+
+export type PhoneVerification = typeof phoneVerifications.$inferSelect;
 
 export const leadUnlocks = pgTable(
   "leadUnlocks",

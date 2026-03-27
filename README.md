@@ -21,6 +21,7 @@ Request timing:
 
 - The customer now provides a deadline range instead of a single preferred date.
 - The range is limited to the next 6 months.
+- The start and end dates can be the same day.
 - The end date is stored so the platform can later classify requests as open or expired.
 
 ## Current Stack
@@ -165,10 +166,17 @@ Important files:
 - Only providers can create platform accounts.
 - Customers create requests without authentication.
 - Name, email, and primary phone are required on requests.
+- Contact name must be a valid person name and cannot contain digits.
+- The request contact flow now requires:
+  - email
+  - email confirmation
+  - preferred contact method (`email`, `phone`, or `whatsapp`)
+  - SMS verification of the primary phone before final submission
 - Phone numbers must be Spanish and use the `+34` prefix.
 - A request can include up to 10 images.
 - A request must include a deadline range (`deadlineStartDate` and `deadlineEndDate`).
 - Deadline dates must be within the next 6 months.
+- The end date may be the same day as the start date.
 - The end date cannot be earlier than the start date.
 - Title, description, and images are visible before unlock.
 - Contact details are only visible after unlock.
@@ -194,6 +202,7 @@ Core entities:
 - `tokenTransactions`
 - `reviews`
 - `notifications`
+- `phoneVerifications`
 
 ## Current Status
 
@@ -210,6 +219,8 @@ Delivered:
 - deadline range flow replacing the old single preferred date
 - success-page prefetch to avoid flashing partial confirmation content
 - removal of urgency selection from the public request form and visible request flows
+- contact verification flow with email confirmation, preferred contact method, and SMS phone verification
+- same-day deadline support for start and end dates
 
 ## Known Constraints
 
@@ -217,6 +228,7 @@ Delivered:
 - Some older strings may still contain encoding issues.
 - The seed must remain compatible with the PostgreSQL schema and baseline.
 - `drizzle/0001_request_deadline_range.sql` must be applied after the PostgreSQL baseline when bootstrapping an existing local database.
+- `drizzle/0002_secret_alex_power.sql` must also be applied for contact preference and phone verification support.
 
 ## Recommended Next Docs
 

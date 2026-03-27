@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { buildContactNameSchema, buildEmailSchema, contactPreferenceSchema } from "@shared/contact";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
@@ -14,7 +15,15 @@ import {
   REQUEST_IMAGE_MAX_COUNT,
   REQUEST_IMAGE_MAX_TOTAL_BYTES,
 } from "@shared/request-images";
+import { ENV } from "./_core/env";
 import { getSessionCookieOptions } from "./_core/cookies";
+import {
+  consumeVerifiedPhoneVerification,
+  createPhoneVerification,
+  verifyPhoneVerificationCode,
+  type PhoneVerificationPurpose,
+} from "./phone-verification";
+import { sendVerificationCodeSms } from "./sms";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import { getDb } from './db';
@@ -123,6 +132,8 @@ const requiredDateInputSchema = z
   .trim()
   .min(1, "Selecciona una fecha")
   .refine(isValidDateInputValue, "Selecciona una fecha válida");
+
+const phoneVerificationPurposeSchema = z.enum(["request_contact", "provider_signup"]);
 
 // ---------------------------------------------------------------------------
 // App Router
@@ -244,6 +255,64 @@ export const appRouter = router({
       }),
   }),
 
+  phoneVerification: router({
+    start: publicProcedure
+      .input(
+        z.object({
+          phone: spanishPhoneSchema,
+          purpose: phoneVerificationPurposeSchema,
+        })
+      )
+      .mutation(async ({ input }) => {
+        try {
+          const normalizedPhone = toSpanishE164(input.phone);
+          const verification = await createPhoneVerification({
+            phone: normalizedPhone,
+            purpose: input.purpose as PhoneVerificationPurpose,
+          });
+
+          await sendVerificationCodeSms(normalizedPhone, verification.verificationCode);
+
+          return {
+            verificationToken: verification.verificationToken,
+            phone: normalizedPhone,
+            expiresAt: verification.expiresAt,
+          };
+        } catch (error) {
+          logger.error("phone_verification_start_failed", "Failed to start phone verification", {
+            error: serializeError(error),
+          });
+
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: ENV.isProduction
+              ? "No se pudo iniciar la verificación por SMS. Inténtalo de nuevo."
+              : "No se pudo generar el código SMS de prueba. Comprueba la base de datos y ejecuta las migraciones pendientes.",
+          });
+        }
+      }),
+
+    verify: publicProcedure
+      .input(
+        z.object({
+          verificationToken: z.string().min(10),
+          code: z.string().trim().length(6, "Introduce el código de 6 dígitos"),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const verified = await verifyPhoneVerificationCode(input);
+        if (!verified) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "El código SMS no es válido o ha caducado." });
+        }
+
+        return {
+          verificationToken: verified.verificationToken,
+          phone: verified.phone,
+          verifiedAt: verified.verifiedAt,
+        };
+      }),
+  }),
+
   // -------------------------------------------------------------------------
   // Service Requests
   // -------------------------------------------------------------------------
@@ -262,10 +331,12 @@ export const appRouter = router({
           description: z.string().min(10),
           deadlineStartDate: requiredDateInputSchema,
           deadlineEndDate: requiredDateInputSchema,
-          contactName: z.string().min(2).max(120),
-          contactEmail: z.string().email(),
+          contactName: buildContactNameSchema(),
+          contactEmail: buildEmailSchema(),
+          contactPreference: contactPreferenceSchema,
           contactPhone: spanishPhoneSchema,
           contactPhoneAlt: optionalSpanishPhoneSchema,
+          phoneVerificationToken: z.string().min(10, "Debes verificar tu teléfono por SMS."),
           imageTokens: z.array(z.string().min(10)).max(REQUEST_IMAGE_MAX_COUNT).optional(),
           honeypot: z.string().max(0, "Spam detectado").optional(), // must be empty
         })
@@ -293,6 +364,7 @@ export const appRouter = router({
         const normalizedFromPostalCode = input.fromPostalCode?.trim();
         const normalizedToCity = input.toCity?.trim();
         const normalizedToPostalCode = input.toPostalCode?.trim();
+        const normalizedContactPhone = toSpanishE164(input.contactPhone);
         const { minDate, maxDate } = getRequestDeadlineBounds();
         const deadlineStartDate = parseDateInputValue(input.deadlineStartDate);
         const deadlineEndDate = parseDateInputValue(input.deadlineEndDate);
@@ -347,6 +419,19 @@ export const appRouter = router({
           throw new TRPCError({ code: "BAD_REQUEST", message: "Las imágenes exceden los límites permitidos." });
         }
 
+        const consumedPhoneVerification = await consumeVerifiedPhoneVerification({
+          verificationToken: input.phoneVerificationToken,
+          phone: normalizedContactPhone,
+          purpose: "request_contact",
+        });
+
+        if (!consumedPhoneVerification?.verifiedAt) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Debes verificar tu teléfono por SMS antes de enviar la solicitud.",
+          });
+        }
+
         const request = await createServiceRequest({
           customerId: ctx.user?.id,
           categoryId: input.categoryId,
@@ -363,8 +448,10 @@ export const appRouter = router({
           urgency: derivedUrgency,
           contactName: input.contactName,
           contactEmail: input.contactEmail,
-          contactPhone: toSpanishE164(input.contactPhone),
+          contactPreference: input.contactPreference,
+          contactPhone: normalizedContactPhone,
           contactPhoneAlt: input.contactPhoneAlt ? toSpanishE164(input.contactPhoneAlt) : undefined,
+          contactPhoneVerifiedAt: consumedPhoneVerification.verifiedAt,
         });
 
         if (!request) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
@@ -451,6 +538,7 @@ export const appRouter = router({
           title: req.title,
           description: req.description,
           urgency: req.urgency,
+          contactPreference: req.contactPreference,
           status: req.status,
           createdAt: req.createdAt,
           images,
