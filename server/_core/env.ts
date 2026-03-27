@@ -7,6 +7,7 @@ export const ENV = {
   emailReplyTo: process.env.EMAIL_REPLY_TO ?? "",
   logLevel: process.env.LOG_LEVEL ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",
+  smsProvider: process.env.SMS_PROVIDER ?? "log",
   isProduction: process.env.NODE_ENV === "production",
   ownerOpenId: process.env.OWNER_OPEN_ID ?? "",
 };

@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { getContactPreferenceLabel } from "@shared/contact";
 import { formatDeadlineRange } from "@shared/request-deadline";
 import { BarChart3, Calendar, Eye } from "lucide-react";
 import { useState } from "react";
@@ -116,6 +117,7 @@ export default function AdminSolicitudes() {
                 { label: "Estado", value: STATUS_LABELS[selected.status ?? "open"]?.label },
                 { label: "Fecha", value: new Date(selected.createdAt).toLocaleDateString("es-ES") },
                 { label: "Plazo del pedido", value: formatDeadlineRange(selected.deadlineStartDate, selected.deadlineEndDate) },
+                { label: "Contacto preferido", value: getContactPreferenceLabel(selected.contactPreference) },
                 { label: "Contacto", value: selected.contactName },
                 { label: "Email", value: selected.contactEmail },
                 ...(selected.contactPhoneAlt ? [{ label: "Tel. alternativo", value: selected.contactPhoneAlt }] : []),

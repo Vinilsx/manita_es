@@ -319,8 +319,10 @@ export async function createServiceRequest(data: {
   urgency?: "low" | "medium" | "high";
   contactName: string;
   contactEmail: string;
+  contactPreference: "email" | "phone" | "whatsapp";
   contactPhone: string;
   contactPhoneAlt?: string;
+  contactPhoneVerifiedAt?: Date;
 }) {
   const db = await getDb();
   if (!db) throw new Error("DB not available");
@@ -464,6 +466,7 @@ export async function getMatchingLeads(providerId: number, page = 0, pageSize = 
     description: serviceRequests.description,
     urgency: serviceRequests.urgency,
     status: serviceRequests.status,
+    contactPreference: serviceRequests.contactPreference,
     createdAt: serviceRequests.createdAt,
   })
     .from(serviceRequests)

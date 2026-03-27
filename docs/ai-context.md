@@ -29,9 +29,14 @@ Important rules:
 
 - no login
 - name, email, and phone are required
+- contact name cannot contain digits
+- email confirmation is required and must match
+- preferred contact method is required (`email`, `phone`, `whatsapp`)
+- phone must be verified by SMS before the request can be submitted
 - Spanish phone with fixed `+34`
 - deadline range is required
 - deadline must stay within the next 6 months
+- start and end dates may be the same day
 - end date cannot be earlier than start date
 - images can be attached
 - confirmation email is sent
@@ -49,7 +54,7 @@ Main files:
 Important rules:
 
 - before unlock: title, description, city, deadline range, and images are visible
-- after unlock: contact details are visible
+- after unlock: contact details and preferred contact method are visible
 - unlock consumes tokens
 
 ### Provider onboarding
@@ -72,6 +77,19 @@ Rule:
 - Only Spanish phone numbers are accepted
 - The frontend displays a fixed `+34`
 - The backend normalizes to Spanish E.164
+- SMS verification records are stored in `phoneVerifications`
+- Main backend files:
+  - `server/phone-verification.ts`
+  - `server/sms.ts`
+  - `server/routers.ts` -> `phoneVerification.start`, `phoneVerification.verify`
+
+### Contact validation
+
+- Shared helper: `shared/contact.ts`
+- Current request-contact rules:
+  - valid person name
+  - email confirmation must match
+  - preferred contact method is saved in `serviceRequests.contactPreference`
 
 ### Moving requests
 
@@ -101,6 +119,7 @@ Rule:
   - `deadlineStartDate`
   - `deadlineEndDate`
 - The old `preferredDate` field has been replaced in the current flow
+- The end date can be the same day as the start date
 - Internal urgency can still be derived from the deadline range when needed, but it is no longer shown to the customer
 
 ## Search and Location Notes
@@ -118,6 +137,7 @@ Rule:
 - Main schema: `drizzle/schema.ts`
 - Current migration baseline: `drizzle/0000_foamy_falcon.sql`
 - Follow-up request deadline migration: `drizzle/0001_request_deadline_range.sql`
+- Follow-up contact verification migration: `drizzle/0002_secret_alex_power.sql`
 
 ## Docker State
 
@@ -147,8 +167,10 @@ If a new session needs fast context recovery, read in this order:
 5. `drizzle/schema.ts`
 6. `client/src/pages/SolicitarServicio.tsx`
 7. `shared/request-deadline.ts`
-8. `client/src/pages/SolicitudSuccess.tsx`
-9. `client/src/pages/pro/Leads.tsx`
+8. `shared/contact.ts`
+9. `server/phone-verification.ts`
+10. `client/src/pages/SolicitudSuccess.tsx`
+11. `client/src/pages/pro/Leads.tsx`
 
 ## Current Architecture Notes
 
@@ -157,6 +179,7 @@ If a new session needs fast context recovery, read in this order:
 - Critical validation is split between `shared/` and `server/routers.ts`
 - Image upload is still local, not cloud-backed
 - The request success route depends on prefetched `requests.getById` data to avoid flashing partial confirmation UI
+- SMS verification is reusable and intentionally separated from request creation for future provider-signup reuse
 
 ## Current Risks / Follow-ups
 
@@ -165,6 +188,7 @@ If a new session needs fast context recovery, read in this order:
 - keep seeds and migrations aligned with PostgreSQL
 - if more categories later need origin/destination context, reuse the generic route fields already in place
 - if urgency is needed again in product decisions, prefer deriving it from `deadlineEndDate` instead of reintroducing manual selection
+- if request contact rules change again, update both `shared/contact.ts` and `server/routers.ts`
 
 ## Branch Context
 
@@ -173,5 +197,6 @@ If a new session starts from scratch, confirm:
 - current branch
 - PostgreSQL migration status
 - whether `drizzle/0001_request_deadline_range.sql` has been applied
+- whether `drizzle/0002_secret_alex_power.sql` has been applied
 - whether Docker can bootstrap the app from zero with seed
 - whether city search still works without accents

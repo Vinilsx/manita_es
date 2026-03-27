@@ -1,6 +1,12 @@
 import { trpc } from "@/lib/trpc";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { addMonths } from "date-fns";
+import {
+  buildContactNameSchema,
+  buildEmailSchema,
+  contactPreferenceSchema,
+  getContactPreferenceLabel,
+} from "@shared/contact";
 import { formatSpanishPhoneDisplay, isValidSpanishPhone, toSpanishE164 } from "@shared/phone";
 import {
   formatDateInputValue,
@@ -27,6 +33,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageCircleMore,
   Phone,
   Search,
   User,
@@ -42,9 +49,11 @@ import Navbar from "../components/Navbar";
 import { Calendar as DateCalendar } from "../components/ui/calendar";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "../components/ui/input-otp";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../components/ui/input-group";
 import { Label } from "../components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
 import { Textarea } from "../components/ui/textarea";
 
 const wizardSchema = z
@@ -82,10 +91,18 @@ const wizardSchema = z
       })
       .min(1, "Selecciona la fecha final")
       .refine(isValidDateInputValue, "Selecciona una fecha valida"),
-    contactName: z.string().min(2, "Introduce tu nombre completo"),
-    contactEmail: z.string().email("Introduce un email valido"),
-    contactPhone: z.string().min(1).refine(v => isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
+    contactName: buildContactNameSchema("Introduce tu nombre completo", "Introduce un nombre valido"),
+    contactEmail: buildEmailSchema("Introduce un email valido"),
+    contactEmailConfirm: buildEmailSchema("Introduce un email valido"),
+    contactPreference: contactPreferenceSchema,
+    contactPhone: z
+      .string({
+        error: issue => (issue.input === undefined ? "Introduce un telefono espanol valido (+34)" : "Introduce un telefono espanol valido (+34)"),
+      })
+      .min(1, "Introduce un telefono espanol valido (+34)")
+      .refine(v => isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
     contactPhoneAlt: z.string().optional().refine(v => !v || isValidSpanishPhone(v), "Introduce un telefono espanol valido (+34)"),
+    phoneVerificationToken: z.string().min(1, "Debes verificar tu telefono por SMS."),
     honeypot: z.string().max(0).optional(),
   })
   .superRefine((data, ctx) => {
@@ -120,6 +137,14 @@ const wizardSchema = z
         message: "La fecha final no puede ser anterior a la fecha inicial.",
       });
     }
+
+    if (data.contactEmail !== data.contactEmailConfirm) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["contactEmailConfirm"],
+        message: "Los emails no coinciden.",
+      });
+    }
   });
 
 type WizardData = z.infer<typeof wizardSchema>;
@@ -133,6 +158,12 @@ const STEPS = [
   { id: 5, label: "Revision" },
 ];
 
+const CONTACT_PREFERENCE_OPTIONS = [
+  { value: "email", label: "Email", icon: <Mail className="h-4 w-4" /> },
+  { value: "phone", label: "Llamada", icon: <Phone className="h-4 w-4" /> },
+  { value: "whatsapp", label: "WhatsApp", icon: <MessageCircleMore className="h-4 w-4" /> },
+] as const;
+
 const formatBytes = (value: number) =>
   value >= 1024 * 1024 ? `${(value / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(value / 1024)} KB`;
 
@@ -143,6 +174,9 @@ const fileToBase64 = (file: File) =>
     reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
     reader.readAsDataURL(file);
   });
+
+const isCalendarDateBeforeValue = (date: Date, value: string) => formatDateInputValue(date) < value;
+const isCalendarDateAfterValue = (date: Date, value: string) => formatDateInputValue(date) > value;
 
 export default function SolicitarServicio() {
   const utils = trpc.useUtils();
@@ -161,6 +195,12 @@ export default function SolicitarServicio() {
   const [isDeadlineStartOpen, setIsDeadlineStartOpen] = useState(false);
   const [isDeadlineEndOpen, setIsDeadlineEndOpen] = useState(false);
   const [submissionPhase, setSubmissionPhase] = useState<"idle" | "uploading" | "prefetching">("idle");
+  const [smsVerificationToken, setSmsVerificationToken] = useState("");
+  const [smsRequestedPhone, setSmsRequestedPhone] = useState<string | null>(null);
+  const [smsCode, setSmsCode] = useState("");
+  const [smsFeedback, setSmsFeedback] = useState<string | null>(null);
+  const [smsError, setSmsError] = useState<string | null>(null);
+  const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
 
   const params = useMemo(() => new URLSearchParams(searchString), [searchString]);
   const preCategory = params.get("categoria") ? parseInt(params.get("categoria")!, 10) : undefined;
@@ -177,7 +217,10 @@ export default function SolicitarServicio() {
       toPostalCode: "",
       deadlineStartDate: "",
       deadlineEndDate: "",
+      contactEmailConfirm: "",
+      contactPreference: "phone",
       contactPhoneAlt: "",
+      phoneVerificationToken: "",
       honeypot: "",
     },
   });
@@ -195,6 +238,7 @@ export default function SolicitarServicio() {
   const watchedToCity = watch("toCity");
   const watchedDeadlineStartDate = watch("deadlineStartDate");
   const watchedDeadlineEndDate = watch("deadlineEndDate");
+  const watchedContactPhone = watch("contactPhone");
   const { minDate, maxDate } = getRequestDeadlineBounds();
   const minDeadlineDate = parseDateInputValue(minDate) ?? new Date();
   const maxDeadlineDate = parseDateInputValue(maxDate) ?? addMonths(new Date(), 6);
@@ -204,6 +248,9 @@ export default function SolicitarServicio() {
     deadlineStartDateValue,
     deadlineEndDateValue
   );
+  const normalizedWatchedContactPhone = watchedContactPhone && isValidSpanishPhone(watchedContactPhone)
+    ? toSpanishE164(watchedContactPhone)
+    : null;
 
   const { data: categories } = trpc.categories.list.useQuery();
   const { data: subcategoryData } = trpc.categories.listSubcategories.useQuery(
@@ -220,6 +267,32 @@ export default function SolicitarServicio() {
   );
   const uploadImage = trpc.requests.uploadImage.useMutation();
   const createRequest = trpc.requests.create.useMutation();
+  const startPhoneVerification = trpc.phoneVerification.start.useMutation({
+    onSuccess: data => {
+      setSmsVerificationToken(data.verificationToken);
+      setSmsRequestedPhone(data.phone);
+      setSmsCode("");
+      setSmsError(null);
+      setSmsFeedback("Te hemos enviado un codigo por SMS. Introducelo para confirmar tu telefono.");
+      setValue("phoneVerificationToken", "", { shouldDirty: true, shouldValidate: true });
+    },
+    onError: error => {
+      setSmsError(error.message);
+      setSmsFeedback(null);
+    },
+  });
+  const verifyPhoneCode = trpc.phoneVerification.verify.useMutation({
+    onSuccess: data => {
+      setValue("phoneVerificationToken", data.verificationToken, { shouldDirty: true, shouldValidate: true });
+      setVerifiedPhone(data.phone);
+      setSmsError(null);
+      setSmsFeedback("Telefono verificado correctamente.");
+    },
+    onError: error => {
+      setSmsError(error.message);
+      setSmsFeedback(null);
+    },
+  });
 
   useEffect(() => {
     if (!preCategory || !categories) return;
@@ -247,6 +320,20 @@ export default function SolicitarServicio() {
     setSelectedDestinationCityName("");
     setDestinationCitySearch("");
   }, [isMovingRequest, setValue]);
+
+  useEffect(() => {
+    if (!smsRequestedPhone && !verifiedPhone) return;
+    const referencePhone = verifiedPhone ?? smsRequestedPhone;
+    if (normalizedWatchedContactPhone === referencePhone) return;
+
+    setVerifiedPhone(null);
+    setSmsRequestedPhone(null);
+    setSmsVerificationToken("");
+    setSmsCode("");
+    setSmsFeedback(null);
+    setSmsError(null);
+    setValue("phoneVerificationToken", "", { shouldDirty: true, shouldValidate: true });
+  }, [normalizedWatchedContactPhone, setValue, smsRequestedPhone, verifiedPhone]);
 
   const selectedImagesTotalBytes = selectedImages.reduce((sum, image) => sum + image.file.size, 0);
   const progressPct = ((step - 1) / (STEPS.length - 1)) * 100;
@@ -323,8 +410,12 @@ export default function SolicitarServicio() {
             ? (isMovingRequest
                 ? ["cityId", "fromCity", "fromPostalCode", "toCity", "toPostalCode", "deadlineStartDate", "deadlineEndDate"]
                 : ["cityId", "deadlineStartDate", "deadlineEndDate"])
-            : ["contactName", "contactEmail", "contactPhone", "contactPhoneAlt"];
+            : ["contactName", "contactEmail", "contactEmailConfirm", "contactPreference", "contactPhone", "contactPhoneAlt", "phoneVerificationToken"];
     const valid = await form.trigger(fields as (keyof WizardData)[]);
+    if (step === 4 && !watch("phoneVerificationToken")) {
+      setError("phoneVerificationToken", { type: "manual", message: "Debes verificar tu telefono por SMS." });
+      return;
+    }
     if (valid) setStep(current => Math.min(current + 1, 5));
   };
 
@@ -341,8 +432,10 @@ export default function SolicitarServicio() {
       imageTokens.push(uploaded.uploadToken);
     }
 
+    const { contactEmailConfirm: _contactEmailConfirm, ...payload } = data;
+
     const createdRequest = await createRequest.mutateAsync({
-      ...data,
+      ...payload,
       contactPhone: toSpanishE164(data.contactPhone),
       contactPhoneAlt: data.contactPhoneAlt ? toSpanishE164(data.contactPhoneAlt) : undefined,
       imageTokens,
@@ -737,12 +830,12 @@ export default function SolicitarServicio() {
                               if (!date) return;
                               const nextValue = formatDateInputValue(date);
                               setValue("deadlineStartDate", nextValue, { shouldDirty: true, shouldValidate: true });
-                              if (deadlineEndDateValue && deadlineEndDateValue < date) {
+                              if (watchedDeadlineEndDate && watchedDeadlineEndDate < nextValue) {
                                 setValue("deadlineEndDate", "", { shouldDirty: true, shouldValidate: true });
                               }
                               setIsDeadlineStartOpen(false);
                             }}
-                            disabled={date => date < minDeadlineDate || date > maxDeadlineDate}
+                            disabled={date => isCalendarDateBeforeValue(date, minDate) || isCalendarDateAfterValue(date, maxDate)}
                             startMonth={minDeadlineDate}
                             endMonth={maxDeadlineDate}
                             captionLayout="dropdown"
@@ -775,7 +868,10 @@ export default function SolicitarServicio() {
                               setValue("deadlineEndDate", formatDateInputValue(date), { shouldDirty: true, shouldValidate: true });
                               setIsDeadlineEndOpen(false);
                             }}
-                            disabled={date => date < (deadlineStartDateValue ?? minDeadlineDate) || date > maxDeadlineDate}
+                            disabled={date =>
+                              isCalendarDateBeforeValue(date, watchedDeadlineStartDate || minDate) ||
+                              isCalendarDateAfterValue(date, maxDate)
+                            }
                             startMonth={deadlineStartDateValue ?? minDeadlineDate}
                             endMonth={maxDeadlineDate}
                             captionLayout="dropdown"
@@ -823,6 +919,41 @@ export default function SolicitarServicio() {
                 </div>
 
                 <div className="space-y-2">
+                  <Label htmlFor="contactEmailConfirm" className="font-semibold">Confirmar email <span className="text-destructive">*</span></Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input id="contactEmailConfirm" type="email" {...form.register("contactEmailConfirm")} className={`pl-9 ${errors.contactEmailConfirm ? "border-destructive" : ""}`} />
+                  </div>
+                  {errors.contactEmailConfirm && <p className="text-xs text-destructive">{errors.contactEmailConfirm.message}</p>}
+                </div>
+
+                <div className="space-y-3">
+                  <Label className="font-semibold">Forma preferida de contacto <span className="text-destructive">*</span></Label>
+                  <RadioGroup
+                    value={watch("contactPreference")}
+                    onValueChange={value => setValue("contactPreference", value as WizardData["contactPreference"], { shouldDirty: true, shouldValidate: true })}
+                    className="grid gap-3 sm:grid-cols-3"
+                  >
+                    {CONTACT_PREFERENCE_OPTIONS.map(option => (
+                      <div key={option.value}>
+                        <RadioGroupItem value={option.value} id={`contactPreference-${option.value}`} className="sr-only" />
+                        <Label
+                          htmlFor={`contactPreference-${option.value}`}
+                          className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl border p-4 text-sm transition-all ${
+                            watch("contactPreference") === option.value
+                              ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                              : "border-border hover:border-primary/40"
+                          }`}
+                        >
+                          {option.icon}
+                          <span className="font-medium">{option.label}</span>
+                        </Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </div>
+
+                <div className="space-y-2">
                   <Label htmlFor="contactPhone" className="font-semibold">Telefono principal <span className="text-destructive">*</span></Label>
                   <InputGroup className={errors.contactPhone ? "border-destructive" : ""}>
                     <InputGroupAddon>
@@ -840,6 +971,87 @@ export default function SolicitarServicio() {
                   </InputGroup>
                   {errors.contactPhone && <p className="text-xs text-destructive">{errors.contactPhone.message}</p>}
                   <p className="text-xs text-muted-foreground">Solo aceptamos telefonos de Espana. El prefijo +34 es fijo.</p>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-border/60 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">Verificacion por SMS <span className="text-destructive">*</span></p>
+                      <p className="text-xs text-muted-foreground">Debes confirmar tu telefono antes de enviar la solicitud.</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!normalizedWatchedContactPhone || startPhoneVerification.isPending}
+                      onClick={() => {
+                        setSmsError(null);
+                        setSmsFeedback(null);
+                        startPhoneVerification.mutate({
+                          phone: watchedContactPhone ?? "",
+                          purpose: "request_contact",
+                        });
+                      }}
+                    >
+                      {startPhoneVerification.isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Enviando...
+                        </>
+                      ) : (
+                        "Enviar codigo"
+                      )}
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Codigo SMS</Label>
+                    <InputOTP
+                      maxLength={6}
+                      value={smsCode}
+                      onChange={value => {
+                        setSmsCode(value);
+                        setSmsError(null);
+                      }}
+                    >
+                      <InputOTPGroup>
+                        {Array.from({ length: 6 }).map((_, index) => (
+                          <InputOTPSlot key={index} index={index} />
+                        ))}
+                      </InputOTPGroup>
+                    </InputOTP>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!smsVerificationToken || smsCode.length !== 6 || verifyPhoneCode.isPending}
+                      onClick={() =>
+                        verifyPhoneCode.mutate({
+                          verificationToken: smsVerificationToken,
+                          code: smsCode,
+                        })
+                      }
+                    >
+                      {verifyPhoneCode.isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Verificando...
+                        </>
+                      ) : (
+                        "Confirmar telefono"
+                      )}
+                    </Button>
+
+                    {verifiedPhone && normalizedWatchedContactPhone === verifiedPhone ? (
+                      <p className="text-sm text-green-700">Telefono verificado.</p>
+                    ) : null}
+                  </div>
+
+                  {errors.phoneVerificationToken ? <p className="text-xs text-destructive">{errors.phoneVerificationToken.message}</p> : null}
+                  {smsError ? <p className="text-xs text-destructive">{smsError}</p> : null}
+                  {smsFeedback ? <p className={`text-xs ${verifiedPhone ? "text-green-700" : "text-muted-foreground"}`}>{smsFeedback}</p> : null}
                 </div>
 
                 <div className="space-y-2">
@@ -880,6 +1092,7 @@ export default function SolicitarServicio() {
                   <p><strong>Plazo del pedido:</strong> {deadlineSummary}</p>
                   <p><strong>Nombre:</strong> {watch("contactName")}</p>
                   <p><strong>Email:</strong> {watch("contactEmail")}</p>
+                  <p><strong>Contacto preferido:</strong> {getContactPreferenceLabel(watch("contactPreference"))}</p>
                   <p><strong>Telefono:</strong> {formatSpanishPhoneDisplay(toSpanishE164(watch("contactPhone")))}</p>
                   {watch("contactPhoneAlt") ? (
                     <p><strong>Telefono alt.:</strong> {formatSpanishPhoneDisplay(toSpanishE164(watch("contactPhoneAlt") ?? ""))}</p>

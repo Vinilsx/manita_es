@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { getContactPreferenceLabel } from "@shared/contact";
 import { formatDeadlineRange } from "@shared/request-deadline";
 import { ArrowRight, CheckCircle2, Clock, Mail, MessageSquare, Star } from "lucide-react";
 import { Link, useParams } from "wouter";
@@ -72,6 +73,12 @@ export default function SolicitudSuccess() {
                       {formatDeadlineRange(request.deadlineStartDate, request.deadlineEndDate)}
                     </span>
                   </div>
+                  {request.contactPreference ? (
+                    <div className="flex justify-between gap-4 text-sm">
+                      <span className="text-muted-foreground">Contacto preferido</span>
+                      <span className="max-w-[60%] text-right font-medium">{getContactPreferenceLabel(request.contactPreference)}</span>
+                    </div>
+                  ) : null}
                   {request.fromCity && request.fromPostalCode && request.toCity && request.toPostalCode ? (
                     <>
                       <div className="flex justify-between gap-4 text-sm">
